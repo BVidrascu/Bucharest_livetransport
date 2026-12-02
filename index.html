@@ -171,7 +171,7 @@ let STOPC={},RS={},hist={},skew=0,lag=Math.min(15,DELAY),lastFrame=0;const smoot
 let routes=[],RT={},MS={},MT=[],bus=[],met=[],msBase=0,msFetch=0,veh=[],prev={},head={},snapTs=0,lastOk=0,anim=1,animStart=0,ready=false,follow=null;
 const enabled=new Set(MODES.map(m=>m.k));let sel=null,focusLine=null;
 const CITY={center:[26.1025,44.437],zoom:11.4,pitch:38,bearing:-10},CENTRE={center:[26.0985,44.4345],zoom:15.3,pitch:62,bearing:-28};
-const map=new maplibregl.Map({container:'map',style:styleUrl(),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,minZoom:9.5,maxBounds:[[25.88,44.29],[26.32,44.59]],   // can't zoom out much past Bucharest (city plus ~5 km margin), or pan away from it
+const map=new maplibregl.Map({container:'map',style:styleUrl(),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,minZoom:8.5,maxBounds:[[25.70,44.11],[26.56,44.90]],   // can't zoom out much past Bucharest and the Ilfov lines (Snagov to Vidra, Ciorogârla to Brănești), or pan away from it
  attributionControl:{compact:true}});
 
 // ---------- 3D vehicle models (extruded parts, metres) ----------
