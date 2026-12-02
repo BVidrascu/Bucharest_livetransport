@@ -171,7 +171,8 @@ let STOPC={},RS={},hist={},skew=0,lag=Math.min(15,DELAY),lastFrame=0;const smoot
 let routes=[],RT={},MS={},MT=[],bus=[],met=[],msBase=0,msFetch=0,veh=[],prev={},head={},snapTs=0,lastOk=0,anim=1,animStart=0,ready=false,follow=null;
 const enabled=new Set(MODES.map(m=>m.k));let sel=null,focusLine=null;
 const CITY={center:[26.1025,44.437],zoom:11.4,pitch:38,bearing:-10},CENTRE={center:[26.0985,44.4345],zoom:15.3,pitch:62,bearing:-28};
-const map=new maplibregl.Map({container:'map',style:styleUrl(),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,attributionControl:{compact:true}});
+const map=new maplibregl.Map({container:'map',style:styleUrl(),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,minZoom:6,maxBounds:[[19.4,43.0],[30.4,48.9]],   // can't zoom out past about the whole of Romania, or pan away from it
+ attributionControl:{compact:true}});
 
 // ---------- 3D vehicle models (extruded parts, metres) ----------
 const M3D=16.2; // zoom where models take over from dots
@@ -433,7 +434,7 @@ function select(v){sel=v;const c=$('card');if(ready)map.setFilter('v-sel',['==',
 function render(){
  const vis=veh.filter(v=>!($('stale').checked&&v.age>600));const counts={};vis.forEach(v=>{const m=RT[v.r]?.mode||'bus';counts[m]=(counts[m]||0)+1});
  $('count').textContent=vis.length-(counts.metro||0);
- $('modes').innerHTML=MODES.map(m=>`<button class="chip" data-k="${m.k}" aria-pressed="${enabled.has(m.k)}" title="${m.k==='metro'?`Metro: ${counts.metro||0} trains, placed from the timetable (no live data)`:`${m.n}: ${counts[m.k]||0} vehicles`}"><i style="background:${m.c}"></i><span>${m.n}</span></button>`).join('');
+ $('modes').innerHTML=MODES.map(m=>`<button class="chip" data-k="${m.k}" aria-pressed="${enabled.has(m.k)}" title="${m.k==='metro'?`Metro: ${counts.metro||0} trains, placed from the timetable (no live data)`:`${m.n}: ${counts[m.k]||0} vehicles`}. Click to show or hide; double-click to show only this."><i style="background:${m.c}"></i><span>${m.n}</span></button>`).join('');
  const by={};vis.forEach(v=>{by[v.r]=(by[v.r]||0)+1});const q=$('q').value.trim().toLowerCase();
  let list=Object.keys(RT).filter(id=>(!q||RT[id].short.toLowerCase().startsWith(q))).map(id=>[id,by[id]||0]);
  list.sort((a,b)=>b[1]-a[1]||RT[a[0]].short.localeCompare(RT[b[0]].short,undefined,{numeric:true}));list=q?list.slice(0,40):list.filter(x=>x[1]>0).slice(0,30);
@@ -441,7 +442,13 @@ function render(){
  $('lines').innerHTML=list.map(([id,n])=>`<button class="ln" data-id="${esc(id)}" style="background:#${esc(RT[id].color)}" title="${esc(RT[id].h0)} ↔ ${esc(RT[id].h1)}">${esc(RT[id].short)}<small>${n}</small></button>`).join('');
  const fo=$('focus');if(focusLine&&RT[focusLine]){fo.classList.add('show');$('searchBox').style.display='none';fo.innerHTML=`<span class="ln" style="background:#${esc(RT[focusLine].color)}">${esc(RT[focusLine].short)}</span><button class="x" id="clr" aria-label="Show all lines" style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--press)"><svg width="10" height="10" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`;$('clr').onclick=()=>setFocus(null)}
  else{fo.classList.remove('show');$('searchBox').style.display=''}}
-$('modes').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;enabled.has(k)?enabled.delete(k):enabled.add(k);render();vehGeo()});
+// Click: show/hide one category. Double-click (or double-tap): show only that category; again: show everything.
+let lastTap={k:null,t:0,before:null};
+$('modes').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k,now=performance.now();
+ if(lastTap.k===k&&now-lastTap.t<380){const was=lastTap.before;lastTap={k:null,t:0,before:null};enabled.clear();
+  if(was.size===1&&was.has(k))MODES.forEach(m=>enabled.add(m.k));else enabled.add(k)}
+ else{lastTap={k,t:now,before:new Set(enabled)};enabled.has(k)?enabled.delete(k):enabled.add(k)}
+ render();vehGeo()});
 $('lines').addEventListener('click',e=>{const b=e.target.closest('.ln');if(!b)return;closeSheets();$('q').value='';setFocus(b.dataset.id,true)});
 function setFocus(id,zoom){focusLine=id;if(sel&&id&&sel.r!==id)select(null);render();vehGeo();
  if(ready){map.setFilter('r-focus',['==',['get','id'],id||'']);map.setPaintProperty('r-net','line-opacity',id?.1:['case',['in',['get','m'],['literal',['tram','trolley']]],.45,.28])}
@@ -466,6 +473,13 @@ $('rts').onchange=e=>ready&&['r-net','r-metro'].forEach(l=>map.setLayoutProperty
 const D=()=>reduce?0:1600;
 $('zin').onclick=()=>map.zoomIn();$('zout').onclick=()=>map.zoomOut();
 $('north').onclick=()=>map.easeTo({bearing:0,duration:D()});
+$('north').title='Point north. To rotate or tilt: Ctrl + drag or ⌘ + drag (or right-click drag)';
+// Ctrl + drag or Cmd + drag: sideways rotates the map, up and down tilts it
+{const box=map.getCanvasContainer();let rot=null;
+ box.addEventListener('mousedown',e=>{if(e.button!==0||!(e.ctrlKey||e.metaKey))return;e.preventDefault();e.stopPropagation();follow=null;rot={x:e.clientX,y:e.clientY,b:map.getBearing(),p:map.getPitch()};box.style.cursor='grabbing'},true);
+ window.addEventListener('mousemove',e=>{if(!rot)return;map.jumpTo({bearing:rot.b-(e.clientX-rot.x)*.45,pitch:Math.max(0,Math.min(78,rot.p-(e.clientY-rot.y)*.35))})});
+ window.addEventListener('mouseup',()=>{if(rot){rot=null;box.style.cursor=''}});
+ box.addEventListener('contextmenu',e=>{if(e.ctrlKey)e.preventDefault()})}   // on a Mac, Ctrl + click would otherwise open a menu
 map.on('rotate',()=>{$('needle').style.transform=`rotate(${-map.getBearing()}deg)`});
 $('tilt').onclick=()=>{const flat=map.getPitch()>5;map.easeTo({pitch:flat?0:60,duration:D()})};
 map.on('pitchend',()=>{const flat=map.getPitch()<=5;$('tilt').textContent=flat?'3D':'2D';$('tilt').setAttribute('aria-label',flat?'Switch to 3D view':'Switch to flat view')});
