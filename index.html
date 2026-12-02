@@ -279,67 +279,92 @@ let zq=false;map.on('zoom',()=>{if(anim>=1&&!zq&&map.getZoom()>=M3D-.7){zq=true;
 map.on('zoomend',()=>{if(anim>=1)vehGeo()});
 
 // ---------- simulated cars (an illustration: no live car data exists for Bucharest) ----------
-// Numbers and speeds follow a typical weekday/weekend traffic curve for the current Bucharest time,
-// scaled by road class. Cars drive on OpenStreetMap roads from the map tiles, keep right, respect one-way
-// streets, keep a gap to the car ahead and pick a road at each junction.
-const CARZ=14.8,MAXCARS=650;
-const ROADCLS={motorway:[90,34,3],trunk:[65,32,3],primary:[50,28,2],secondary:[42,20,2],tertiary:[35,11,1],minor:[28,3.2,1],service:[18,.8,1]}; // free-flow km/h, cars per km per direction at peak, lanes per direction
+// Numbers and speeds follow a typical weekday/weekend traffic curve for the current Bucharest time, scaled by
+// road class and kept deliberately sparse. Cars drive on OpenStreetMap roads from the map tiles, one lane per
+// direction, keeping right. Collisions are avoided: each car follows the car ahead with the Intelligent Driver
+// Model (smooth braking, safe gap), slows down before turns, and gives way to traffic from the right at junctions.
+const CARZ=14.8,MAXCARS=300,CARLEN=4.4;
+const ROADCLS={motorway:[90,16],trunk:[65,15],primary:[50,13],secondary:[42,9],tertiary:[35,5],minor:[28,1.4],service:[18,.35]}; // free-flow km/h, cars per km per direction at peak
 const WEEKDAY=[.12,.08,.06,.05,.07,.18,.45,.85,1,.82,.66,.64,.68,.7,.72,.8,.92,1,.9,.7,.5,.38,.28,.18],WEEKEND=[.2,.15,.1,.08,.07,.1,.18,.28,.4,.55,.65,.7,.72,.7,.68,.66,.66,.65,.6,.5,.42,.35,.3,.24];
-const CARCOL=[['#f2f3f4',25],['#8d939a',20],['#1b1e22',18],['#c3c8cd',15],['#2f4a78',10],['#a32a2a',7],['#3d5b46',3],['#6b4a32',2]];
-const carColor=()=>{let r=Math.random()*100;for(const [c,w] of CARCOL){if((r-=w)<0)return c}return '#8d939a'};
+const IDM={a:1.4,b:2.6,s0:2.2,T:1.3};   // max acceleration, comfortable braking (m/s²), minimum gap (m), time headway (s)
 function trafficLevel(){const n=bucharestNow(),wd=new Date(Date.UTC(n.year,n.month-1,n.day)).getUTCDay(),pr=(wd===0||wd===6)?WEEKEND:WEEKDAY,h=n.hour+n.minute/60,i=Math.floor(h)%24;return {lvl:pr[i]+(pr[(i+1)%24]-pr[i])*(h-Math.floor(h)),weekend:wd===0||wd===6,hh:n.hour,mm:n.minute}}
-let roads=[],rgrid=new Map(),cars=[],carLast=0,roadsDue=true;
-const gk=(lo,la)=>Math.round(lo*2600)+','+Math.round(la*3600);   // ~30 m grid cells
+let roads=[],rgrid=new Map(),cars=[],carLast=0,roadsDue=true,carSeq=0;
+const gk=(lo,la)=>Math.round(lo*2600)+','+Math.round(la*3600);   // ~30 m cells
+const angd=(a,b)=>Math.abs(((a-b)%360+540)%360-180);
 function loadRoads(){roadsDue=false;if(!ready||map.getZoom()<CARZ-.3)return;
  const b=map.getBounds(),w=b.getEast()-b.getWest(),hgt=b.getNorth()-b.getSouth(),box=[b.getWest()-w*.25,b.getSouth()-hgt*.25,b.getEast()+w*.25,b.getNorth()+hgt*.25];
- let fs=[];try{fs=map.querySourceFeatures('openmaptiles',{sourceLayer:'transportation'})}catch(e){}
+ // roads from the tiles drawn on screen only: loaded lower-zoom tiles hold simplified duplicates of the same streets
+ const lids=map.getStyle().layers.filter(l=>l['source-layer']==='transportation'&&l.type==='line').map(l=>l.id);
+ let fs=[];try{fs=map.queryRenderedFeatures({layers:lids})}catch(e){}
  const seen=new Set();roads=[];rgrid=new Map();
  for(const f of fs){const c=f.properties.class;if(!ROADCLS[c]||f.properties.brunnel==='tunnel')continue;
   const g=f.geometry,lines=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
   for(const ln of lines){if(ln.length<2||!ln.some(p=>p[0]>box[0]&&p[0]<box[2]&&p[1]>box[1]&&p[1]<box[3]))continue;
    const key=c+ln[0][0].toFixed(5)+ln[0][1].toFixed(5)+ln[ln.length-1][0].toFixed(5);if(seen.has(key))continue;seen.add(key);
    const p=ln.map(q=>[q[0],q[1]]),cum=[0];for(let i=1;i<p.length;i++)cum.push(cum[i-1]+Math.hypot((p[i][0]-p[i-1][0])*79300,(p[i][1]-p[i-1][1])*111320));
-   if(cum[cum.length-1]<10)continue;const ow=+f.properties.oneway||0,r={p,cum,len:cum[cum.length-1],cls:c,ow};roads.push(r);
+   if(cum[cum.length-1]<10)continue;const r={p,cum,len:cum[cum.length-1],cls:c,ow:+f.properties.oneway||0};roads.push(r);
    p.forEach((q,k)=>{const kk=gk(q[0],q[1]);let a=rgrid.get(kk);if(!a)rgrid.set(kk,a=[]);a.push([r,cum[k]])})}}
- // drop cars that are now far outside the area
- cars=cars.filter(c=>{const [lo,la]=along(c.r,c.d);return lo>box[0]&&lo<box[2]&&la>box[1]&&la<box[3]})}
-function targetCars(lvl){let n=0;for(const r of roads){const k=ROADCLS[r.cls];n+=r.len/1000*k[1]*(r.ow?1:2)*lvl}return Math.min(MAXCARS,Math.round(n))}
-function spawnCar(lvl,avoidView){if(!roads.length)return null;let tot=0;for(const r of roads)tot+=r.len*ROADCLS[r.cls][1]*(r.ow?1:2);
- const b=map.getBounds();for(let tries=0;tries<6;tries++){let x=Math.random()*tot,r=roads[0];for(const q of roads){x-=q.len*ROADCLS[q.cls][1]*(q.ow?1:2);if(x<=0){r=q;break}}
-  const d=Math.random()*r.len,[lo,la]=along(r,d);if(avoidView&&tries<5&&b.contains([lo,la]))continue;
-  const dir=r.ow===1?1:r.ow===-1?-1:(Math.random()<.5?1:-1),k=ROADCLS[r.cls],vf=k[0]/3.6*(.82+Math.random()*.32);
-  return {r,d,dir,vf,v:vf*.6,lane:Math.floor(Math.random()*k[2]),col:carColor()}}return null}
-function nextRoad(c,lo,la,hdg){const cand=[];const cx=Math.round(lo*2600),cy=Math.round(la*3600);
+ cars=cars.filter(c=>c.lo>box[0]&&c.lo<box[2]&&c.la>box[1]&&c.la<box[3])}
+function targetCars(lvl){let n=0;for(const r of roads)n+=r.len/1000*ROADCLS[r.cls][1]*(r.ow?1:2)*lvl;return Math.min(MAXCARS,Math.round(n))}
+// where a car is drawn: on the road line, shifted 1.6 m to the right on two-way streets (one lane per direction)
+function placeCar(c){let [lo,la,h]=poseAt(c.r,c.d,3);if(c.dir<0)h=(h+180)%360;if(!c.r.ow){const hr=h*Math.PI/180;lo+=1.6*Math.cos(hr)/(111320*Math.cos(la*Math.PI/180));la-=1.6*Math.sin(hr)/110540}c.lo=lo;c.la=la;c.h=h}
+function carGrid(){const g=new Map();for(const c of cars){const k=gk(c.lo,c.la);let a=g.get(k);if(!a)g.set(k,a=[]);a.push(c)}return g}
+function near(g,lo,la,fn){const cx=Math.round(lo*2600),cy=Math.round(la*3600);for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const a=g.get((cx+i)+','+(cy+j));if(a)for(const o of a)fn(o)}}
+function spawnCar(g,avoidView){if(!roads.length)return null;let tot=0;for(const r of roads)tot+=r.len*ROADCLS[r.cls][1]*(r.ow?1:2);const b=map.getBounds();
+ for(let tries=0;tries<8;tries++){let x=Math.random()*tot,r=roads[0];for(const q of roads){x-=q.len*ROADCLS[q.cls][1]*(q.ow?1:2);if(x<=0){r=q;break}}
+  const c={id:++carSeq,r,d:Math.random()*r.len,dir:r.ow===1?1:r.ow===-1?-1:(Math.random()<.5?1:-1),v:0,wait:0,ignore:0,nx:null};placeCar(c);
+  if(avoidView&&tries<6&&b.contains([c.lo,c.la]))continue;
+  let clash=false;near(g,c.lo,c.la,o=>{if(Math.hypot((o.lo-c.lo)*79300,(o.la-c.la)*111320)<14)clash=true});if(clash)continue;   // never spawn on top of another car
+  c.v0=ROADCLS[r.cls][0]/3.6*(.85+Math.random()*.25);c.v=c.v0*.5;return c}return null}
+function planNext(c){const end=c.dir>0?c.r.len:0,[lo,la,h0]=poseAt(c.r,end,4),hdg=(h0+(c.dir<0?180:0))%360,cand=[];
+ const cx=Math.round(lo*2600),cy=Math.round(la*3600);
  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const a=rgrid.get((cx+i)+','+(cy+j));if(a)for(const [r,d] of a){if(r===c.r)continue;const [plo,pla]=along(r,d);if(Math.hypot((plo-lo)*79300,(pla-la)*111320)>14)continue;
-  for(const dir of [1,-1]){if((r.ow===1&&dir<0)||(r.ow===-1&&dir>0))continue;if((dir>0&&d>r.len-5)||(dir<0&&d<5))continue;const h=(poseAt(r,d+dir*4,3)[2]+(dir<0?180:0))%360;let turn=Math.abs(((h-hdg)%360+540)%360-180);if(turn>150)continue;cand.push({r,d,dir,turn})}}}
- if(!cand.length)return null;cand.sort((a,b)=>a.turn-b.turn);return Math.random()<.62||cand.length===1?cand[0]:cand[1+Math.floor(Math.random()*(cand.length-1))]}
-function stepCars(dt,lvl){const slow=1-.55*lvl**1.6;   // busy roads move slower
- const lanes=new Map();for(const c of cars){const k=c.r;let a=lanes.get(k);if(!a)lanes.set(k,a=[]);a.push(c)}
- for(const a of lanes.values()){for(const dir of [1,-1]){const q=a.filter(c=>c.dir===dir).sort((x,y)=>dir*(y.d-x.d));
-  for(let i=0;i<q.length;i++){const c=q[i],lead=i?q[i-1]:null,want=c.vf*slow;let tgt=want;
-   if(lead&&lead.lane===c.lane){const gap=Math.abs(lead.d-c.d)-5;if(gap<6+c.v*1.4)tgt=Math.min(want,Math.max(0,lead.v*(gap<4?.5:1)))}
-   c.v+=Math.max(-4.5*dt,Math.min(2*dt,tgt-c.v));c.d+=c.dir*c.v*dt}}}
- for(let i=cars.length-1;i>=0;i--){const c=cars[i];if(c.d>=0&&c.d<=c.r.len)continue;
-  const end=c.d>c.r.len?c.r.len:0,[lo,la,h0]=poseAt(c.r,end,4),hdg=(h0+(c.dir<0?180:0))%360,nx=nextRoad(c,lo,la,hdg);
-  if(nx){c.r=nx.r;c.d=nx.d;c.dir=nx.dir;const k=ROADCLS[nx.r.cls];c.vf=k[0]/3.6*(.82+Math.random()*.32);c.lane=Math.min(c.lane,k[2]-1)}else cars.splice(i,1)}
- const want=targetCars(lvl),fill=cars.length<want*.6;   // an empty view fills at once; after that new cars enter from outside it
- while(cars.length<want){const c=spawnCar(lvl,!fill);if(!c)break;cars.push(c)}if(cars.length>want+8)cars.length=want}
-const CARPARTS=[[-2.2,2.2,-.9,.9,.3,.85,0],[-1.3,1,-.85,.85,.85,1.3,1],[-1.2,.9,-.82,.82,1.3,1.42,0]],CARLIGHTS=[[2.17,2.24,-.75,.75,.62,.74,'#fff3c4'],[-2.24,-2.17,-.75,.75,.66,.78,'#e0262f']];
-function carGeo(){const out=[],z=map.getZoom(),S=scaleAt(z),lights=z>17.2,b=map.getBounds(),pad=.003;
- for(const c of cars){let [lo,la,h]=poseAt(c.r,c.d,3);if(c.dir<0)h=(h+180)%360;if(lo<b.getWest()-pad||lo>b.getEast()+pad||la<b.getSouth()-pad||la>b.getNorth()+pad)continue;
-  const k=ROADCLS[c.r.cls],off=c.r.ow?(c.lane-(k[2]-1)/2)*3.1:(k[2]>1?(.5+c.lane)*3.1:1.7),hr=h*Math.PI/180,sn=Math.sin(hr),cs=Math.cos(hr),kx=1/(111320*Math.cos(la*Math.PI/180)),ky=1/110540;
-  lo+=off*cs*kx;la-=off*sn*ky;   // keep right
-  const pt=(f,r)=>[lo+(f*sn+r*cs)*S*kx,la+(f*cs-r*sn)*S*ky];
-  const put=([f0,f1,r0,r1,b0,t0,col])=>out.push({type:'Feature',properties:{b:b0*S,t:t0*S,c:col},geometry:{type:'Polygon',coordinates:[[pt(f0,r0),pt(f1,r0),pt(f1,r1),pt(f0,r1),pt(f0,r0)]]}});
-  for(const q of CARPARTS)put([...q.slice(0,6),q[6]?GLASS:c.col]);if(lights)CARLIGHTS.forEach(put)}
+  for(const dir of [1,-1]){if((r.ow===1&&dir<0)||(r.ow===-1&&dir>0))continue;if((dir>0&&d>r.len-5)||(dir<0&&d<5))continue;const h=(poseAt(r,d+dir*4,3)[2]+(dir<0?180:0))%360,turn=angd(h,hdg);if(turn>150)continue;cand.push({r,d,dir,turn})}}}
+ if(!cand.length)return {none:true};cand.sort((a,b)=>a.turn-b.turn);return Math.random()<.62||cand.length===1?cand[0]:cand[1+Math.floor(Math.random()*(cand.length-1))]}
+function stepCars(dt,lvl){if(!dt)return;const g=carGrid(),busy=1-.35*lvl**1.6;   // busier hours: everyone drives a little slower
+ for(const c of cars){
+  // look around: the nearest car ahead in our lane, and crossing traffic we must give way to
+  let gap=1e9,vl=0;const hr=c.h*Math.PI/180,sn=Math.sin(hr),cs=Math.cos(hr);
+  near(g,c.lo,c.la,o=>{if(o===c)return;const dx=(o.lo-c.lo)*79300,dy=(o.la-c.la)*111320,ahead=dx*sn+dy*cs,lat=dx*cs-dy*sn,hd=angd(o.h,c.h);
+   if(ahead>-2.5&&ahead<=0&&hd<50&&Math.abs(lat)<1.9&&c.id>o.id){gap=Math.min(gap,-1);vl=0;return}   // side by side: the later car waits
+   if(ahead<=0||ahead>45)return;
+   if(hd<50&&Math.abs(lat)<1.9){if(ahead<2.5&&c.id<o.id)return;const s=ahead-CARLEN;if(s<gap){gap=s;vl=o.v*Math.cos(hd*Math.PI/180)}}   // same lane: follow it (if nearly level, the earlier car goes first)
+   else if(hd>=50&&ahead<16&&Math.abs(lat)<5.5&&c.ignore<=0&&(lat>-.5||Math.abs(lat)<2)){const s=ahead-CARLEN-1;if(s<gap){gap=s;vl=0}}})   // crossing from our right, or blocking us: give way
+  // slow down before a turn at the end of this road
+  const rem=c.dir>0?c.r.len-c.d:c.d;let v0=c.v0*busy;
+  if(rem<25){if(!c.nx)c.nx=planNext(c);if(c.nx&&!c.nx.none){const nx=c.nx,cap=nx.turn>60?4.5:nx.turn>25?7.5:99;v0=Math.min(v0,cap+(v0-cap)*Math.max(0,rem-6)/19);
+    if(rem<12){   // before joining the next road, wait for a gap in the traffic already on it
+     const [elo,ela,eh0]=poseAt(nx.r,nx.d,3),eh=(eh0+(nx.dir<0?180:0))%360,er=eh*Math.PI/180;let blocked=false;
+     near(g,elo,ela,o=>{if(o===c||blocked)return;const dx=(o.lo-elo)*79300,dy=(o.la-ela)*111320,dist=Math.hypot(dx,dy);if(dist<6.5){blocked=true;return}
+      if(angd(o.h,eh)<50){const along_=dx*Math.sin(er)+dy*Math.cos(er);if(along_<0&&-along_<8+o.v*2.2&&Math.abs(dx*Math.cos(er)-dy*Math.sin(er))<2.5)blocked=true}});
+     if(blocked&&c.ignore<=0){const s=rem-1.5;if(s<gap){gap=s;vl=0}}}}}
+  // Intelligent Driver Model
+  const dv=c.v-vl,sStar=IDM.s0+Math.max(0,c.v*IDM.T+c.v*dv/(2*Math.sqrt(IDM.a*IDM.b)));
+  let acc=IDM.a*(1-(c.v/Math.max(.1,v0))**4-(gap<1e8?(sStar/Math.max(.3,gap))**2:0));acc=Math.max(-8,acc);
+  c.v=Math.max(0,c.v+acc*dt);if(gap<.4)c.v=0;
+  c.stuck=c.v<.2&&gap<1?(c.stuck||0)+dt:0;   // last resort: a car wedged against another for 4 s leaves the road
+  // deadlock guard: if stuck giving way for a while, go anyway for a moment
+  if(c.v<.3&&gap<6){c.wait+=dt;if(c.wait>5){c.ignore=2.5;c.wait=0}}else c.wait=0;c.ignore-=dt;
+  c.d+=c.dir*c.v*dt}
+ for(let i=cars.length-1;i>=0;i--){const c=cars[i];if(c.stuck>4){cars.splice(i,1);continue}if(c.d<0||c.d>c.r.len){const nx=c.nx&&!c.nx.none?c.nx:planNext(c);
+   if(nx&&!nx.none){c.r=nx.r;c.d=nx.d;c.dir=nx.dir;c.v0=ROADCLS[nx.r.cls][0]/3.6*(.85+Math.random()*.25);c.nx=null}else{cars.splice(i,1);continue}}
+  placeCar(c)}
+ const want=targetCars(lvl),fill=cars.length<want*.6,g2=carGrid();   // an empty view fills at once; after that cars enter from outside it
+ while(cars.length<want){const c=spawnCar(g2,!fill);if(!c)break;cars.push(c);const k=gk(c.lo,c.la);let a=g2.get(k);if(!a)g2.set(k,a=[]);a.push(c)}
+ if(cars.length>want+8)cars.length=want}
+const CARPARTS=[[-2.2,2.2,-.9,.9,.3,.85,0],[-1.3,1,-.85,.85,.85,1.3,1],[-1.2,.9,-.82,.82,1.3,1.42,0]];
+function carGeo(){const out=[],z=map.getZoom(),S=scaleAt(z),b=map.getBounds(),pad=.003,body=dark?'#6c747c':'#9aa0a6';
+ for(const c of cars){let lo=c.lo,la=c.la;if(lo<b.getWest()-pad||lo>b.getEast()+pad||la<b.getSouth()-pad||la>b.getNorth()+pad)continue;
+  const hr=c.h*Math.PI/180,sn=Math.sin(hr),cs=Math.cos(hr),kx=1/(111320*Math.cos(la*Math.PI/180)),ky=1/110540,pt=(f,r)=>[lo+(f*sn+r*cs)*S*kx,la+(f*cs-r*sn)*S*ky];
+  for(const [f0,f1,r0,r1,b0,t0,gl] of CARPARTS)out.push({type:'Feature',properties:{b:b0*S,t:t0*S,c:gl?GLASS:body},geometry:{type:'Polygon',coordinates:[[pt(f0,r0),pt(f1,r0),pt(f1,r1),pt(f0,r1),pt(f0,r0)]]}})}
  map.getSource('cars').setData({type:'FeatureCollection',features:out})}
 function carsTick(now){if(!ready)return;const on=$('cars').checked&&map.getZoom()>=CARZ-.3;
  if(!on){if(cars.length||carLast){cars=[];carLast=0;map.getSource('cars').setData({type:'FeatureCollection',features:[]})}return}
  if(now-carLast<50)return;const dt=carLast?Math.min(.25,(now-carLast)/1000):0;carLast=now;
- if(roadsDue||!roads.length)loadRoads();const tl=trafficLevel();stepCars(dt,tl.lvl);carGeo()}
+ if(roadsDue||!roads.length)loadRoads();stepCars(dt,trafficLevel().lvl);carGeo()}
 let roadT=0;const roadsSoon=()=>{clearTimeout(roadT);roadT=setTimeout(()=>{roadsDue=true},250)};
 map.on('moveend',roadsSoon);map.on('sourcedata',e=>{if(e.sourceId==='openmaptiles'&&e.isSourceLoaded)roadsSoon()});
-function carNote(){const t=trafficLevel();$('carNote').textContent=`Cars are simulated, not live: their number and speed follow a typical ${t.weekend?'weekend':'weekday'} traffic pattern (now ${String(t.hh).padStart(2,'0')}:${String(t.mm).padStart(2,'0')}, about ${Math.round(t.lvl*100)}% of peak).`}
+function carNote(){const t=trafficLevel();$('carNote').textContent=`Cars are simulated, not live: how many there are and how fast they go follow a typical ${t.weekend?'weekend':'weekday'} traffic pattern (now ${String(t.hh).padStart(2,'0')}:${String(t.mm).padStart(2,'0')}, about ${Math.round(t.lvl*100)}% of peak).`}
 // ---------- end of simulated cars ----------
 
 // ---------- interaction ----------
