@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Bucharest transit, 3D</title>
+<title>Bucharest Live · Transit in 3D</title>
+<meta name="description" content="Every bus, tram and trolleybus in Bucharest moving live over a 3D model of the city, with metro trains from the timetable.">
+<meta name="theme-color" content="#11161a">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='15' fill='%2311161a'/><path d='M10 44C24 40 30 22 54 16' stroke='%23BE1622' stroke-width='8' fill='none' stroke-linecap='round'/><path d='M10 20C26 22 34 42 54 46' stroke='%231D71B8' stroke-width='8' fill='none' stroke-linecap='round'/><circle cx='32' cy='32' r='9.5' fill='%2322a75d' stroke='%2311161a' stroke-width='4'/></svg>">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -128,9 +131,11 @@ svg{display:block}
 <div class="glass sheet" id="linesSheet"><h2 id="linesLbl">Busiest lines right now</h2><div class="grid" id="lines"></div></div>
 <div class="glass sheet" id="setSheet">
  <label class="tog">3D vehicles<input type="checkbox" class="sw" id="models" checked></label>
+ <label class="tog">Simulated cars<input type="checkbox" class="sw" id="cars" checked></label>
  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
  <label class="tog">Route lines<input type="checkbox" class="sw" id="rts" checked></label>
  <label class="tog">Hide positions older than 10 min<input type="checkbox" class="sw" id="stale" checked></label>
+ <p class="note" id="carNote"></p>
  <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
 </div>
 <div class="glass card" id="card" role="dialog" aria-live="polite"></div>
@@ -216,6 +221,8 @@ function addLayers(){
  map.addLayer({id:'r-metro',type:'line',source:'routes',filter:['==',['get','m'],'metro'],layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],11,3,15,6],'line-opacity':.9}},firstSym);
  map.addLayer({id:'r-focus',type:'line',source:'routes',filter:['==',['get','id'],''],layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],11,3,16,7]}},firstSym);
  map.addLayer({id:'m3d',type:'fill-extrusion',source:'veh3d',filter:['==',['get','mt'],true],minzoom:M3D-.5,paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],M3D-.5,0,M3D+.2,.62]}});
+ if(!map.getSource('cars'))map.addSource('cars',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ map.addLayer({id:'cars3d',type:'fill-extrusion',source:'cars',minzoom:CARZ-.3,paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],CARZ-.3,0,CARZ+.3,1],'fill-extrusion-vertical-gradient':true}});
  map.addLayer({id:'v3d',type:'fill-extrusion',source:'veh3d',filter:['!=',['get','mt'],true],minzoom:M3D-.5,paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],M3D-.5,0,M3D+.2,1],'fill-extrusion-vertical-gradient':true}});
  map.addLayer({id:'v-dir',type:'symbol',source:'veh',filter:['>=',['get','be'],0],minzoom:13,maxzoom:M3D+.3,layout:{'icon-image':['concat','a-',['get','h']],'icon-rotate':['get','be'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-size':['interpolate',['linear'],['zoom'],13,1,16,1.5]},paint:{'icon-opacity':op(1,0)}});
  map.addLayer({id:'v',type:'circle',source:'veh',paint:{'circle-color':['case',['boolean',['get','old'],false],dark?'#0c1115':'#ffffff',['boolean',['get','mt'],false],dark?'#0c1115':'#ffffff',['get','c']],'circle-radius':['interpolate',['linear'],['zoom'],10,2.5,13,4.5,16,8],'circle-stroke-width':['interpolate',['linear'],['zoom'],10,['case',['boolean',['get','mt'],false],2,1],15,['case',['boolean',['get','mt'],false],3.5,2]],'circle-stroke-color':['case',['boolean',['get','old'],false],['get','c'],['boolean',['get','mt'],false],['get','c'],dark?'#0c1115':'#ffffff'],'circle-pitch-alignment':'viewport','circle-opacity':op(1,0),'circle-stroke-opacity':op(1,0)}});
@@ -226,7 +233,7 @@ map.on('load',()=>{addLayers();ready=true;start()});
 // Switching theme swaps the base map; our sources and layers are rebuilt on the new style.
 function applyTheme(){setRootTheme();const d=wantDark();drawThemeIcon();if(d===dark)return;dark=d;GLASS=dark?'#0b1216':'#22303a';for(const k in PARTS)delete PARTS[k];
  if(!ready)return;ready=false;map.setStyle(styleUrl(),{diff:false});
- map.once('style.load',()=>{addLayers();ready=true;routeGeo();
+ map.once('style.load',()=>{addLayers();ready=true;roadsDue=true;routeGeo();
   map.setLayoutProperty('b3d','visibility',$('bld').checked?'visible':'none');['r-net','r-metro'].forEach(l=>map.setLayoutProperty(l,'visibility',$('rts').checked?'visible':'none'));
   setFocus(focusLine,false);if(sel)map.setFilter('v-sel',['==',['get','id'],sel.id]);vehGeo()})}
 function drawThemeIcon(){const i=$('themeIcon');const lbl={auto:'Theme: automatic (follows your computer). Click for light',light:'Theme: light. Click for dark',dark:'Theme: dark. Click for automatic'}[theme];$('themeBtn').setAttribute('aria-label',lbl);$('themeBtn').title=lbl;
@@ -262,7 +269,7 @@ function sampleAt(h,T,v){if(!h||!h.length)return null;const A=h[0],L=h[h.length-
  const hd=Math.hypot(dx,dy)>3?(Math.atan2(dx,dy)*180/Math.PI+360)%360:(v.ph??(b.be>=0?b.be:null));
  return [a.la+(b.la-a.la)*f,a.lo+(b.lo-a.lo)*f,hd,f<.5?a:b]}
 function playback(){const T=Date.now()/1000+skew-lag;for(const v of bus){const s=sampleAt(hist[v.id],T,v);if(s){v.py=s[0];v.px=s[1];v.ph=s[2];v.pstop=s[3].stop;v.pst=s[3].st}}}
-function tick(now){requestAnimationFrame(tick);
+function tick(now){requestAnimationFrame(tick);carsTick(now);
  if(smooth()){if(!ready||now-lastFrame<50)return;const dt=lastFrame?Math.min(5,(now-lastFrame)/1000):0;lastFrame=now;
   if(lag<DELAY)lag=Math.min(DELAY,lag+dt*WARM);if(MT.length)updMetro();playback();vehGeo()}
  else{lastFrame=0;if(anim<1){anim=reduce?1:Math.min(1,(now-animStart)/1400);vehGeo()}}}
@@ -270,6 +277,70 @@ requestAnimationFrame(tick);
 let mvT=0;map.on('moveend',()=>{if(anim>=1&&!follow){clearTimeout(mvT);mvT=setTimeout(vehGeo,60)}});
 let zq=false;map.on('zoom',()=>{if(anim>=1&&!zq&&map.getZoom()>=M3D-.7){zq=true;requestAnimationFrame(()=>{zq=false;vehGeo()})}});
 map.on('zoomend',()=>{if(anim>=1)vehGeo()});
+
+// ---------- simulated cars (an illustration: no live car data exists for Bucharest) ----------
+// Numbers and speeds follow a typical weekday/weekend traffic curve for the current Bucharest time,
+// scaled by road class. Cars drive on OpenStreetMap roads from the map tiles, keep right, respect one-way
+// streets, keep a gap to the car ahead and pick a road at each junction.
+const CARZ=14.8,MAXCARS=650;
+const ROADCLS={motorway:[90,34,3],trunk:[65,32,3],primary:[50,28,2],secondary:[42,20,2],tertiary:[35,11,1],minor:[28,3.2,1],service:[18,.8,1]}; // free-flow km/h, cars per km per direction at peak, lanes per direction
+const WEEKDAY=[.12,.08,.06,.05,.07,.18,.45,.85,1,.82,.66,.64,.68,.7,.72,.8,.92,1,.9,.7,.5,.38,.28,.18],WEEKEND=[.2,.15,.1,.08,.07,.1,.18,.28,.4,.55,.65,.7,.72,.7,.68,.66,.66,.65,.6,.5,.42,.35,.3,.24];
+const CARCOL=[['#f2f3f4',25],['#8d939a',20],['#1b1e22',18],['#c3c8cd',15],['#2f4a78',10],['#a32a2a',7],['#3d5b46',3],['#6b4a32',2]];
+const carColor=()=>{let r=Math.random()*100;for(const [c,w] of CARCOL){if((r-=w)<0)return c}return '#8d939a'};
+function trafficLevel(){const n=bucharestNow(),wd=new Date(Date.UTC(n.year,n.month-1,n.day)).getUTCDay(),pr=(wd===0||wd===6)?WEEKEND:WEEKDAY,h=n.hour+n.minute/60,i=Math.floor(h)%24;return {lvl:pr[i]+(pr[(i+1)%24]-pr[i])*(h-Math.floor(h)),weekend:wd===0||wd===6,hh:n.hour,mm:n.minute}}
+let roads=[],rgrid=new Map(),cars=[],carLast=0,roadsDue=true;
+const gk=(lo,la)=>Math.round(lo*2600)+','+Math.round(la*3600);   // ~30 m grid cells
+function loadRoads(){roadsDue=false;if(!ready||map.getZoom()<CARZ-.3)return;
+ const b=map.getBounds(),w=b.getEast()-b.getWest(),hgt=b.getNorth()-b.getSouth(),box=[b.getWest()-w*.25,b.getSouth()-hgt*.25,b.getEast()+w*.25,b.getNorth()+hgt*.25];
+ let fs=[];try{fs=map.querySourceFeatures('openmaptiles',{sourceLayer:'transportation'})}catch(e){}
+ const seen=new Set();roads=[];rgrid=new Map();
+ for(const f of fs){const c=f.properties.class;if(!ROADCLS[c]||f.properties.brunnel==='tunnel')continue;
+  const g=f.geometry,lines=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
+  for(const ln of lines){if(ln.length<2||!ln.some(p=>p[0]>box[0]&&p[0]<box[2]&&p[1]>box[1]&&p[1]<box[3]))continue;
+   const key=c+ln[0][0].toFixed(5)+ln[0][1].toFixed(5)+ln[ln.length-1][0].toFixed(5);if(seen.has(key))continue;seen.add(key);
+   const p=ln.map(q=>[q[0],q[1]]),cum=[0];for(let i=1;i<p.length;i++)cum.push(cum[i-1]+Math.hypot((p[i][0]-p[i-1][0])*79300,(p[i][1]-p[i-1][1])*111320));
+   if(cum[cum.length-1]<10)continue;const ow=+f.properties.oneway||0,r={p,cum,len:cum[cum.length-1],cls:c,ow};roads.push(r);
+   p.forEach((q,k)=>{const kk=gk(q[0],q[1]);let a=rgrid.get(kk);if(!a)rgrid.set(kk,a=[]);a.push([r,cum[k]])})}}
+ // drop cars that are now far outside the area
+ cars=cars.filter(c=>{const [lo,la]=along(c.r,c.d);return lo>box[0]&&lo<box[2]&&la>box[1]&&la<box[3]})}
+function targetCars(lvl){let n=0;for(const r of roads){const k=ROADCLS[r.cls];n+=r.len/1000*k[1]*(r.ow?1:2)*lvl}return Math.min(MAXCARS,Math.round(n))}
+function spawnCar(lvl,avoidView){if(!roads.length)return null;let tot=0;for(const r of roads)tot+=r.len*ROADCLS[r.cls][1]*(r.ow?1:2);
+ const b=map.getBounds();for(let tries=0;tries<6;tries++){let x=Math.random()*tot,r=roads[0];for(const q of roads){x-=q.len*ROADCLS[q.cls][1]*(q.ow?1:2);if(x<=0){r=q;break}}
+  const d=Math.random()*r.len,[lo,la]=along(r,d);if(avoidView&&tries<5&&b.contains([lo,la]))continue;
+  const dir=r.ow===1?1:r.ow===-1?-1:(Math.random()<.5?1:-1),k=ROADCLS[r.cls],vf=k[0]/3.6*(.82+Math.random()*.32);
+  return {r,d,dir,vf,v:vf*.6,lane:Math.floor(Math.random()*k[2]),col:carColor()}}return null}
+function nextRoad(c,lo,la,hdg){const cand=[];const cx=Math.round(lo*2600),cy=Math.round(la*3600);
+ for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const a=rgrid.get((cx+i)+','+(cy+j));if(a)for(const [r,d] of a){if(r===c.r)continue;const [plo,pla]=along(r,d);if(Math.hypot((plo-lo)*79300,(pla-la)*111320)>14)continue;
+  for(const dir of [1,-1]){if((r.ow===1&&dir<0)||(r.ow===-1&&dir>0))continue;if((dir>0&&d>r.len-5)||(dir<0&&d<5))continue;const h=(poseAt(r,d+dir*4,3)[2]+(dir<0?180:0))%360;let turn=Math.abs(((h-hdg)%360+540)%360-180);if(turn>150)continue;cand.push({r,d,dir,turn})}}}
+ if(!cand.length)return null;cand.sort((a,b)=>a.turn-b.turn);return Math.random()<.62||cand.length===1?cand[0]:cand[1+Math.floor(Math.random()*(cand.length-1))]}
+function stepCars(dt,lvl){const slow=1-.55*lvl**1.6;   // busy roads move slower
+ const lanes=new Map();for(const c of cars){const k=c.r;let a=lanes.get(k);if(!a)lanes.set(k,a=[]);a.push(c)}
+ for(const a of lanes.values()){for(const dir of [1,-1]){const q=a.filter(c=>c.dir===dir).sort((x,y)=>dir*(y.d-x.d));
+  for(let i=0;i<q.length;i++){const c=q[i],lead=i?q[i-1]:null,want=c.vf*slow;let tgt=want;
+   if(lead&&lead.lane===c.lane){const gap=Math.abs(lead.d-c.d)-5;if(gap<6+c.v*1.4)tgt=Math.min(want,Math.max(0,lead.v*(gap<4?.5:1)))}
+   c.v+=Math.max(-4.5*dt,Math.min(2*dt,tgt-c.v));c.d+=c.dir*c.v*dt}}}
+ for(let i=cars.length-1;i>=0;i--){const c=cars[i];if(c.d>=0&&c.d<=c.r.len)continue;
+  const end=c.d>c.r.len?c.r.len:0,[lo,la,h0]=poseAt(c.r,end,4),hdg=(h0+(c.dir<0?180:0))%360,nx=nextRoad(c,lo,la,hdg);
+  if(nx){c.r=nx.r;c.d=nx.d;c.dir=nx.dir;const k=ROADCLS[nx.r.cls];c.vf=k[0]/3.6*(.82+Math.random()*.32);c.lane=Math.min(c.lane,k[2]-1)}else cars.splice(i,1)}
+ const want=targetCars(lvl),fill=cars.length<want*.6;   // an empty view fills at once; after that new cars enter from outside it
+ while(cars.length<want){const c=spawnCar(lvl,!fill);if(!c)break;cars.push(c)}if(cars.length>want+8)cars.length=want}
+const CARPARTS=[[-2.2,2.2,-.9,.9,.3,.85,0],[-1.3,1,-.85,.85,.85,1.3,1],[-1.2,.9,-.82,.82,1.3,1.42,0]],CARLIGHTS=[[2.17,2.24,-.75,.75,.62,.74,'#fff3c4'],[-2.24,-2.17,-.75,.75,.66,.78,'#e0262f']];
+function carGeo(){const out=[],z=map.getZoom(),S=scaleAt(z),lights=z>17.2,b=map.getBounds(),pad=.003;
+ for(const c of cars){let [lo,la,h]=poseAt(c.r,c.d,3);if(c.dir<0)h=(h+180)%360;if(lo<b.getWest()-pad||lo>b.getEast()+pad||la<b.getSouth()-pad||la>b.getNorth()+pad)continue;
+  const k=ROADCLS[c.r.cls],off=c.r.ow?(c.lane-(k[2]-1)/2)*3.1:(k[2]>1?(.5+c.lane)*3.1:1.7),hr=h*Math.PI/180,sn=Math.sin(hr),cs=Math.cos(hr),kx=1/(111320*Math.cos(la*Math.PI/180)),ky=1/110540;
+  lo+=off*cs*kx;la-=off*sn*ky;   // keep right
+  const pt=(f,r)=>[lo+(f*sn+r*cs)*S*kx,la+(f*cs-r*sn)*S*ky];
+  const put=([f0,f1,r0,r1,b0,t0,col])=>out.push({type:'Feature',properties:{b:b0*S,t:t0*S,c:col},geometry:{type:'Polygon',coordinates:[[pt(f0,r0),pt(f1,r0),pt(f1,r1),pt(f0,r1),pt(f0,r0)]]}});
+  for(const q of CARPARTS)put([...q.slice(0,6),q[6]?GLASS:c.col]);if(lights)CARLIGHTS.forEach(put)}
+ map.getSource('cars').setData({type:'FeatureCollection',features:out})}
+function carsTick(now){if(!ready)return;const on=$('cars').checked&&map.getZoom()>=CARZ-.3;
+ if(!on){if(cars.length||carLast){cars=[];carLast=0;map.getSource('cars').setData({type:'FeatureCollection',features:[]})}return}
+ if(now-carLast<50)return;const dt=carLast?Math.min(.25,(now-carLast)/1000):0;carLast=now;
+ if(roadsDue||!roads.length)loadRoads();const tl=trafficLevel();stepCars(dt,tl.lvl);carGeo()}
+let roadT=0;const roadsSoon=()=>{clearTimeout(roadT);roadT=setTimeout(()=>{roadsDue=true},250)};
+map.on('moveend',roadsSoon);map.on('sourcedata',e=>{if(e.sourceId==='openmaptiles'&&e.isSourceLoaded)roadsSoon()});
+function carNote(){const t=trafficLevel();$('carNote').textContent=`Cars are simulated, not live: their number and speed follow a typical ${t.weekend?'weekend':'weekday'} traffic pattern (now ${String(t.hh).padStart(2,'0')}:${String(t.mm).padStart(2,'0')}, about ${Math.round(t.lvl*100)}% of peak).`}
+// ---------- end of simulated cars ----------
 
 // ---------- interaction ----------
 const tip=$('tip');
@@ -315,6 +386,8 @@ $('q').addEventListener('input',render);
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){const q=$('q').value.trim().toLowerCase();const r=routes.find(r=>r.short.toLowerCase()===q);if(r){closeSheets();$('q').value='';$('q').blur();setFocus(r.id,true)}}if(e.key==='Escape')closeSheets()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheets();select(null)}});
 $('stale').onchange=()=>{render();vehGeo()};
+$('cars').onchange=()=>{carLast=0;roadsDue=true};
+carNote();setInterval(carNote,30000);
 $('smooth').onchange=()=>{lag=Math.min(lag,15,DELAY);lastFrame=0;if(!$('smooth').checked){anim=1;updMetro();vehGeo()}status()};
 function setMode(m){$('smooth').checked=m==='smooth';document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.m===m)));try{localStorage.setItem('playback',m)}catch(e){}$('smooth').onchange()}
 document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.getAttribute('aria-checked')!=='true')setMode(b.dataset.m)});
