@@ -1,47 +1,35 @@
 # Bucharest transit, live in 3D
 
-A live 3D map of every STB and Ilfov bus, tram and trolleybus that reports its position, plus Metrorex trains placed from the timetable, over OpenStreetMap buildings.
+A live map of Bucharest's public transport. Every bus, tram and trolleybus that reports its position moves across a 3D model of the city, and metro trains run along their lines according to the timetable.
 
-- **Vehicles:** TPBI GTFS-Realtime (https://gtfs.tpbi.ro/regional/), refreshed every 15 s.
-- **Metro:** Metrorex publishes no live train data, so trains are placed where the timetable says they are.
-- **City:** OpenStreetMap via OpenFreeMap, drawn with MapLibre GL JS.
 
-## How it fits together
+## What you can do
 
-```
-GitHub Pages  ── index.html, config.js, data/static.json, data/metro.json
-                 (the data files are rebuilt every night by .github/workflows/pages.yml)
-      │
-      └─ every 15 s ──► Cloudflare Worker (worker.js) ──► gtfs.tpbi.ro vehicle feed
-```
+- **Watch the city move:** around 600 vehicles at a busy hour, refreshed every 15 seconds and gliding smoothly between updates.
+- **Zoom into the streets:** from city level the vehicles are coloured dots; close up they become small 3D models of buses, trolleybuses, three-section trams and six-car metro trains, among the city's buildings.
+- **Find a line:** search for any line number, or pick from the busiest lines right now, to show only that line and its vehicles.
+- **Follow a vehicle:** click any vehicle to see where it's heading and its next stop, then follow it as it moves.
+- **Filter:** show or hide trams, trolleybuses, buses, Ilfov buses, night buses and the metro.
 
-The Worker is needed because the TPBI feed doesn't send the CORS header that lets a page on another domain read it in the browser. The Worker fetches the feed server-side and adds that header. It caches the feed for 8 seconds, so TPBI gets at most a few requests a minute however many people have the map open.
+## About the data
 
-## Setup (about 15 minutes)
+- **Buses, trams and trolleybuses** are live. Positions come from TPBI's open GTFS-Realtime feed and are usually seconds old. Positions older than 10 minutes are hidden by default.
+- **Metro trains are not live.** Metrorex doesn't publish real-time train positions, so each train is placed where the published timetable says it should be. Delays and disruptions won't show.
+- **Buildings and streets** come from OpenStreetMap. Building heights are OpenStreetMap's own, estimated where nobody has recorded one.
+- **Vehicle models** are simplified shapes drawn to scale, not photographs or exact replicas. When zoomed out they're drawn larger than life so they stay visible.
 
-### 1. Put the files on GitHub
-1. Create a new public repository, for example `bucharest-live`.
-2. Upload everything in this folder, keeping the `.github/workflows/pages.yml` path. On the web: **Add file → Upload files**, then drag the folder contents in. The `.github` folder is hidden on macOS; press Cmd+Shift+. in Finder to see it.
-3. Go to **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
 
-### 2. Create the Cloudflare Worker (free)
-1. Sign up at https://dash.cloudflare.com and open **Workers & Pages → Create → Create Worker**.
-2. Name it, for example `bucharest-feed`, and click **Deploy**.
-3. Click **Edit code**, replace everything with the contents of `worker.js`, and click **Deploy** again.
-4. Copy the Worker's address, for example `https://bucharest-feed.yourname.workers.dev`.
-5. Optional: in `worker.js`, change `ALLOW = "*"` to your Pages address, for example `"https://yourname.github.io"`, so only your map can use the relay.
 
-### 3. Connect the two
-1. In your repository, edit `config.js` and replace the `feed:` address with your Worker's address. Commit.
-2. Open the **Actions** tab and wait for "Build and publish the map" to finish, about a minute.
-3. Your map is live at `https://yourname.github.io/bucharest-live/`.
+The map uses MapLibre GL JS with tiles from OpenFreeMap. The page sets no cookies and has no tracking or logins.
 
-The workflow runs again every night at 02:17 UTC to pick up timetable changes. You can also run it by hand from the Actions tab.
 
-## Limits
-- **Cloudflare free plan:** 100,000 Worker requests a day. One open map makes one request every 15 s, which is about 5,800 a day. That's room for roughly 17 people watching around the clock, or many more casual visitors. Raise `every` in `config.js` to stretch it further.
-- **OpenFreeMap:** a free service provided as-is, without guarantees.
-- **TPBI data:** I couldn't find a published licence for the feeds. Credit TPBI on the page (it already does), and if you plan to promote the site widely, it's worth emailing TPBI (office@tpbi.ro) to let them know.
 
-## Running it locally instead
-`bucharest_live.py` (a separate file) runs the same map from your own computer with no Worker needed: `python3 bucharest_live.py`.
+## Credits
+
+- **Transit data:** [TPBI – Asociația de Dezvoltare Intercomunitară pentru Transport Public București-Ilfov](https://gtfs.tpbi.ro/regional/), covering STB, Metrorex and the Ilfov operators. The feed is produced by FlashWeb IT.
+- **Map data:** © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, via [OpenMapTiles](https://openmaptiles.org/) and [OpenFreeMap](https://openfreemap.org/).
+- **Map rendering:** [MapLibre GL JS](https://maplibre.org/).
+
+This is an independent, non-commercial project. It isn't affiliated with or endorsed by TPBI, STB, Metrorex or any transport operator. For official journey information, use the operators' own apps and sites.
+
+Made by Bogdan-Adrian Vidrașcu with a lot of help from Claude.
