@@ -114,8 +114,9 @@ def load_static():
     metro = build_metro(z, mtrips, {k: [(a, b) for _, a, b in sorted(v)] for k, v in shapes.items() if k in mshapes_ids}, scoords, stops)
     services = list(rows("calendar.txt")) if "calendar.txt" in z.namelist() else []
     ms = {m["shape"]: [m["r"], polyline(m["sh"])] for m in metro}
+    sc = {k: [round(a, 5), round(b, 5)] for k, (a, b) in scoords.items()}   # stop positions, so smooth playback can halt vehicles at stops
     print(f"Timetable ready: {len(out)} lines, {len(stops)} stops, {len(metro)} metro trips.", flush=True)
-    return {"p": 1e5, "routes": out, "ms": ms}, stops, trip_dir, metro, services
+    return {"p": 1e5, "routes": out, "ms": ms, "sc": sc}, stops, trip_dir, metro, services
 
 
 # ---------------- metro: scheduled positions (Metrorex publishes no live feed) ----------------
