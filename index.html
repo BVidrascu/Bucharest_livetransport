@@ -167,7 +167,7 @@ if(!window.maplibregl){$('msg').style.display='grid';$('msg').innerHTML='<p>The 
 
 // Smooth playback: show the city DELAY seconds in the past, so every vehicle is between two known reports and can move continuously.
 const DELAY=(SITE&&SITE.delay)||60,WARM=0.33;   // WARM: while the history fills up, playback runs at 1-WARM speed instead of jumping back
-let STOPC={},hist={},skew=0,lag=Math.min(15,DELAY),lastFrame=0;const smooth=()=>$('smooth').checked;
+let STOPC={},RS={},hist={},skew=0,lag=Math.min(15,DELAY),lastFrame=0;const smooth=()=>$('smooth').checked;
 let routes=[],RT={},MS={},MT=[],bus=[],met=[],msBase=0,msFetch=0,veh=[],prev={},head={},snapTs=0,lastOk=0,anim=1,animStart=0,ready=false,follow=null;
 const enabled=new Set(MODES.map(m=>m.k));let sel=null,focusLine=null;
 const CITY={center:[26.1025,44.437],zoom:11.4,pitch:38,bearing:-10},CENTRE={center:[26.0985,44.4345],zoom:15.3,pitch:62,bearing:-28};
@@ -246,14 +246,15 @@ sysDark.addEventListener('change',()=>{if(theme==='auto')applyTheme()});
 map.on('error',e=>{if(!ready&&e&&e.error&&/style|fetch/i.test(String(e.error.message))){$('msg').style.display='grid';$('msg').innerHTML='<p>The map tiles could not load.<br>The <a href="flat">flat map</a> works without them.</p>'}});
 
 function routeGeo(){const full=new Set(Object.values(MS).map(s=>s.r));   // metro lines drawn from the same full-detail track the trains run on
- map.getSource('routes').setData({type:'FeatureCollection',features:routes.filter(r=>r.pts.length>1&&!full.has(r.id)).map(r=>({type:'Feature',properties:{id:r.id,c:'#'+r.color,m:r.mode},geometry:{type:'LineString',coordinates:r.pts}})).concat(Object.values(MS).filter(s=>RT[s.r]).map(s=>({type:'Feature',properties:{id:s.r,c:'#'+RT[s.r].color,m:'metro'},geometry:{type:'LineString',coordinates:s.p}})))})}
+ map.getSource('routes').setData({type:'FeatureCollection',features:routes.filter(r=>r.pts.length>1&&!full.has(r.id)).flatMap(r=>(RS[r.id]?RS[r.id].filter(Boolean).map(sh=>sh.p):[r.pts]).map(c=>({type:'Feature',properties:{id:r.id,c:'#'+r.color,m:r.mode},geometry:{type:'LineString',coordinates:c}}))).concat(Object.values(MS).filter(s=>RT[s.r]).map(s=>({type:'Feature',properties:{id:s.r,c:'#'+RT[s.r].color,m:'metro'},geometry:{type:'LineString',coordinates:s.p}})))})}
 function visible(v){const r=RT[v.r];const m=r?r.mode:'bus';if(!enabled.has(m))return false;if($('stale').checked&&v.age>600)return false;if(focusLine&&v.r!==focusLine)return false;return true}
 function vehGeo(){if(!ready)return;const t=anim<1?(anim<.5?2*anim*anim:1-(-2*anim+2)**2/2):1;
  const z=map.getZoom(),show3d=$('models').checked&&z>=M3D-.6,S=scaleAt(z);const bb=show3d?map.getBounds():null;const pad=.004;
  const pts=[],polys=[];
  const sm=smooth();
  for(const v of veh){if(!visible(v))continue;const r=RT[v.r];let la=v.la,lo=v.lo;
-  if(sm&&!v.metro){if(v.px!=null){la=v.py;lo=v.px}}else{const p=prev[v.id];if(p&&t<1){la=p[0]+(v.la-p[0])*t;lo=p[1]+(v.lo-p[1])*t}}
+  if(sm&&!v.metro){if(v.px!=null){la=v.py;lo=v.px}}else if(!v.metro){la=v.dla??v.la;lo=v.dlo??v.lo;const p=prev[v.id];
+   if(p&&t<1){if(p[2]&&p[2]===v.sh&&v.md>=p[3]-15&&v.md-p[3]<1500){const q=along(v.sh,p[3]+(Math.max(v.md,p[3])-p[3])*t);lo=q[0];la=q[1]}else{la=p[0]+(la-p[0])*t;lo=p[1]+(lo-p[1])*t}}}
   const hd=sm&&!v.metro&&v.ph!=null?v.ph:(v.metro?v.be:head[v.id]);
   const col=r?'#'+r.color:'#1D71B8',old=v.age>600;
   pts.push({type:'Feature',properties:{id:v.id,mt:!!v.metro,c:col,h:r?r.color:'1D71B8',s:r?r.short:'',be:hd!=null&&hd>=0?Math.round(hd):-1,old},geometry:{type:'Point',coordinates:[lo,la]}});
@@ -263,25 +264,44 @@ function vehGeo(){if(!ready)return;const t=anim<1?(anim<.5?2*anim*anim:1-(-2*ani
   if(follow===v.id)map.jumpTo({center:[lo,la]});}
  map.getSource('veh').setData({type:'FeatureCollection',features:pts});
  map.getSource('veh3d').setData({type:'FeatureCollection',features:polys});}
-// Between two reports a vehicle may have called at a stop. The feed says which stop each vehicle is heading for
-// (or standing at), so when that stop changes between reports, the vehicle drives to it, waits, and drives on.
+// ---- moving along the line ----
+// Each report is snapped onto the detailed route shape for the vehicle's line and direction, so between reports the
+// vehicle travels along its route (round every corner) instead of in a straight line. Off-route positions (diversions,
+// depot runs) fall back to straight-line motion.
 const mdist=(la1,lo1,la2,lo2)=>Math.hypot((la2-la1)*110540,(lo2-lo1)*79000);
-function legs(a,b){if(a._b===b)return a._legs;const W=b.t-a.t,P=[[a.t,a.la,a.lo,a.st===1?1:2,a.stop]];
- const S=a.sid&&a.sid!==b.sid?STOPC[a.sid]:null;
- if(a.st===1&&a.sid!==b.sid){const dw=Math.min(15,W*.4);P.push([a.t+dw,a.la,a.lo,1,a.stop])}            // standing at a stop at the first report: it pulls away in between
- else if(S&&a.stop){const d1=mdist(a.la,a.lo,S[0],S[1]),d2=mdist(S[0],S[1],b.la,b.lo),d0=mdist(a.la,a.lo,b.la,b.lo);
-  if(d1+d2<=d0*1.6+40){const dw=Math.min(20,W*.35),mv=W-dw,t1=a.t+mv*d1/Math.max(1,d1+d2);P.push([t1,S[0],S[1],1,a.stop],[t1+dw,S[0],S[1],1,a.stop])}}   // passed its next stop: drive there, wait, drive on
- else if(b.st===1&&a.sid===b.sid&&a.st!==1){const dw=Math.min(12,W*.3);P.push([b.t-dw,b.la,b.lo,1,b.stop])}   // reached the stop and was standing there at the second report
- P.push([b.t,b.la,b.lo,b.st===1?1:2,b.stop]);a._b=b;a._legs=P;return P}
+function mkShape(p){const cum=[0];for(let i=1;i<p.length;i++)cum.push(cum[i-1]+Math.hypot((p[i][0]-p[i-1][0])*79300,(p[i][1]-p[i-1][1])*111320));return {p,cum,len:cum[cum.length-1]}}
+function snapTo(sh,lo,la,hint){let best=null,nearH=null;const p=sh.p,c=sh.cum;
+ for(let i=0;i<p.length-1;i++){const ax=p[i][0],ay=p[i][1],vx=(p[i+1][0]-ax)*79300,vy=(p[i+1][1]-ay)*111320,wx=(lo-ax)*79300,wy=(la-ay)*111320,L=vx*vx+vy*vy;let t=L?(wx*vx+wy*vy)/L:0;t=t<0?0:t>1?1:t;
+  const e=Math.hypot(wx-t*vx,wy-t*vy),d=c[i]+t*(c[i+1]-c[i]);if(!best||e<best.e)best={e,d};if(hint!=null&&d>hint-60&&d<hint+3000&&(!nearH||e<nearH.e))nearH={e,d}}
+ const m=nearH&&nearH.e<40?nearH:best;return m&&m.e<40?m:null}
+function snapSample(s,v,prevS){s.pla=s.la;s.plo=s.lo;const rs=RS[v.r],sh=rs?rs[v.d]:null;if(!sh)return;
+ const m=snapTo(sh,s.lo,s.la,prevS&&prevS.sh===sh?prevS.md:null);if(!m)return;const q=along(sh,m.d);s.sh=sh;s.md=m.d;s.plo=q[0];s.pla=q[1]}
+const onLine=(a,b)=>a.sh&&a.sh===b.sh&&b.md>=a.md-15&&b.md-a.md<=mdist(a.la,a.lo,b.la,b.lo)*2.5+150;
+// Between two reports a vehicle may have called at a stop. The feed says which stop each vehicle is heading for (or
+// standing at), so when that stop changes between reports, the vehicle drives to it, waits, and drives on.
+// Key points: [time, position, 1 = standing / 2 = moving, stop name]; position is metres along the route, or [lat,lon].
+function legs(a,b){if(a._b===b)return a._legs;const W=b.t-a.t,ol=onLine(a,b),S=a.sid&&a.sid!==b.sid?STOPC[a.sid]:null;
+ const A=ol?a.md:[a.pla,a.plo],B=ol?Math.max(a.md,b.md):[b.pla,b.plo],P=[[a.t,A,a.st===1?1:2,a.stop]];
+ if(a.st===1&&a.sid!==b.sid)P.push([a.t+Math.min(15,W*.4),A,1,a.stop]);                     // standing at a stop at the first report: it pulls away in between
+ else if(S&&a.stop){let at=null,d1,d2;                                                       // passed its next stop: drive there, wait, drive on
+  if(ol){const m=snapTo(a.sh,S[1],S[0],a.md);if(m&&m.d>=a.md-5&&m.d<=B+5){at=Math.min(Math.max(m.d,a.md),B);d1=at-a.md;d2=B-at}}
+  else{d1=mdist(a.pla,a.plo,S[0],S[1]);d2=mdist(S[0],S[1],b.pla,b.plo);if(d1+d2<=mdist(a.pla,a.plo,b.pla,b.plo)*1.6+40)at=[S[0],S[1]]}
+  if(at!=null){const dw=Math.min(20,W*.35),t1=a.t+(W-dw)*d1/Math.max(1,d1+d2);P.push([t1,at,1,a.stop],[t1+dw,at,1,a.stop])}}
+ else if(b.st===1&&a.sid===b.sid&&a.st!==1)P.push([b.t-Math.min(12,W*.3),B,1,b.stop]);          // reached the stop and was standing there at the second report
+ P.push([b.t,B,b.st===1?1:2,b.stop]);a._b=b;a._legs={P,ol};return a._legs}
+const samePos=(x,y)=>Array.isArray(x)?x[0]===y[0]&&x[1]===y[1]:Math.abs(x-y)<.5;
+function posAt(s,v){if(s.sh){const [lo,la,h]=poseAt(s.sh,s.md,6);return [la,lo,h]}return [s.pla??s.la,s.plo??s.lo,s.be>=0?s.be:v.ph]}
 function sampleAt(h,T,v){if(!h||!h.length)return null;const A=h[0],L=h[h.length-1];
- if(T<=A.t)return [A.la,A.lo,A.be>=0?A.be:v.ph,{stop:A.stop,st:A.st}];if(T>=L.t)return [L.la,L.lo,v.ph??(L.be>=0?L.be:null),{stop:L.stop,st:L.st}];
- let i=h.length-2;while(i>0&&h[i].t>T)i--;const P=legs(h[i],h[i+1]);let k=0;while(k<P.length-2&&P[k+1][0]<=T)k++;
- const p=P[k],q=P[k+1],same=(x,y)=>x&&y&&x[1]===y[1]&&x[2]===y[2],dy=(q[1]-p[1])*110540,dx=(q[2]-p[2])*79000,moving=Math.hypot(dx,dy)>3;
- let f=Math.max(0,Math.min(1,(T-p[0])/Math.max(.001,q[0]-p[0])));
- if(moving){const fromRest=k>0?same(P[k-1],p):p[3]===1,toRest=k+2<P.length?same(q,P[k+2]):q[3]===1;   // brake into stops, pull away gently
+ if(T<=A.t){const q=posAt(A,v);return [q[0],q[1],q[2],{stop:A.stop,st:A.st}]}
+ if(T>=L.t){const q=posAt(L,v);return [q[0],q[1],q[2]??v.ph,{stop:L.stop,st:L.st}]}
+ let i=h.length-2;while(i>0&&h[i].t>T)i--;const a=h[i],{P,ol}=legs(a,h[i+1]);let k=0;while(k<P.length-2&&P[k+1][0]<=T)k++;
+ const p=P[k],q=P[k+1],moving=!samePos(p[1],q[1]);let f=Math.max(0,Math.min(1,(T-p[0])/Math.max(.001,q[0]-p[0])));
+ if(moving){const fromRest=k>0?samePos(P[k-1][1],p[1]):p[2]===1,toRest=k+2<P.length?samePos(q[1],P[k+2][1]):q[2]===1;   // brake into stops, pull away gently
   f=fromRest&&toRest?f*f*(3-2*f):fromRest?f*f:toRest?1-(1-f)*(1-f):f}
- const hd=moving?(Math.atan2(dx,dy)*180/Math.PI+360)%360:(v.ph??(q===P[P.length-1]&&h[i+1].be>=0?h[i+1].be:null));
- return [p[1]+(q[1]-p[1])*f,p[2]+(q[2]-p[2])*f,hd,moving?{stop:q[4],st:2}:{stop:p[4],st:p[3]}]}
+ const info=moving?{stop:q[3],st:2}:{stop:p[3],st:p[2]};
+ if(ol){const [lo,la,hd]=poseAt(a.sh,p[1]+(q[1]-p[1])*f,6);return [la,lo,hd,info]}
+ const la=p[1][0]+(q[1][0]-p[1][0])*f,lo=p[1][1]+(q[1][1]-p[1][1])*f,dy=(q[1][0]-p[1][0])*110540,dx=(q[1][1]-p[1][1])*79000;
+ return [la,lo,moving&&Math.hypot(dx,dy)>3?(Math.atan2(dx,dy)*180/Math.PI+360)%360:v.ph,info]}
 function playback(){const T=Date.now()/1000+skew-lag;for(const v of bus){const s=sampleAt(hist[v.id],T,v);if(s){v.py=s[0];v.px=s[1];v.ph=s[2];v.pstop=s[3].stop;v.pst=s[3].st}}}
 function tick(now){requestAnimationFrame(tick);carsTick(now);
  if(smooth()){if(!ready||now-lastFrame<50)return;const dt=lastFrame?Math.min(5,(now-lastFrame)/1000):0;lastFrame=now;
@@ -451,12 +471,13 @@ async function getVehicles(){
  const r=await fetch(SITE.feed,{cache:'no-store'});if(!r.ok)throw 0;const j=decodeFeed(new Uint8Array(await r.arrayBuffer()));
  [j.msec,j.m]=activeMetro();return j}
 async function poll(){try{const j=await getVehicles();lastOk=Date.now()/1000;
-  const old={};veh.forEach(v=>old[v.id]=[v.la,v.lo]);
+  const old={};veh.forEach(v=>old[v.id]=[v.dla??v.la,v.dlo??v.lo,v.sh,v.md]);
   const was={};bus.forEach(v=>was[v.id]=v);
   bus=j.v.map(x=>({id:String(x[8]||x[0]+x[2]),r:x[0],d:x[1],la:x[2],lo:x[3],be:x[4],age:x[5],stop:x[6],label:x[7],st:x[9],sid:x[10]}));snapTs=j.ts;prev={};
   skew=j.ts-Date.now()/1000;   // feed clock minus this computer's clock
   for(const v of bus){const o=was[v.id];if(o){v.px=o.px;v.py=o.py;v.ph=o.ph}
-   const t=j.ts-v.age,h=hist[v.id]||(hist[v.id]=[]),L=h[h.length-1];if(!L||t>L.t+.5)h.push({t,la:v.la,lo:v.lo,be:v.be,stop:v.stop,st:v.st,sid:v.sid});
+   const t=j.ts-v.age,h=hist[v.id]||(hist[v.id]=[]),L=h[h.length-1];if(!L||t>L.t+.5){const smp={t,la:v.la,lo:v.lo,be:v.be,stop:v.stop,st:v.st,sid:v.sid};snapSample(smp,v,L);h.push(smp)}
+   const N=h[h.length-1];v.dla=N.pla;v.dlo=N.plo;v.sh=N.sh;v.md=N.md;
    while(h.length>2&&h[1].t<j.ts-lag-90)h.shift()}
   for(const id in hist){const h=hist[id];if(h[h.length-1].t<j.ts-900)delete hist[id]}
   MT=(j.m||[]).map(x=>({r:x[0],d:x[1],shape:x[2],id:x[3],off:x[4],k:x[5]}));msBase=j.msec||0;msFetch=Date.now()/1000;updMetro();
@@ -491,7 +512,7 @@ function activeMetro(){if(!MDATA)return [0,[]];const n=bucharestNow(),secs=n.hou
  return [secs,out]}
 async function start(){
  try{let j;if(SITE){const [a,b]=await Promise.all([fetch(SITE.data+'static.json').then(r=>r.json()),fetch(SITE.data+'metro.json').then(r=>r.json())]);j=a;STOPS=a.stops||{};MDATA=b}else j=await (await fetch('api/static',{cache:'no-store'})).json();
-  STOPC=j.sc||{};
+  STOPC=j.sc||{};for(const id in (j.rs||{}))RS[id]=j.rs[id].map(e=>e?mkShape(decode(e,j.p)):null);
   for(const k in (j.ms||{})){const [rid,enc]=j.ms[k],p=decode(enc,1e5),cum=[0];for(let i=1;i<p.length;i++)cum.push(cum[i-1]+Math.hypot((p[i][1]-p[i-1][1])*111320,(p[i][0]-p[i-1][0])*79300));MS[k]={r:rid,p,cum}}routes=j.routes.map(r=>({id:r[0],short:r[1],type:r[2],color:r[3],h0:r[4],h1:r[5],pts:r[6]?decode(r[6],j.p):[]}));routes.forEach(r=>{r.mode=modeOf(r);RT[r.id]=r});routeGeo()}
  catch(e){$('stxt').textContent=SITE?'timetable data missing':'local server not reachable';return}
  render();await poll();setInterval(poll,(SITE&&SITE.every)||10000)}

@@ -92,6 +92,7 @@ def load_static():
         trip_dir[t["trip_id"]] = int(t.get("direction_id") or 0)
     best = lambda d: max(d.items(), key=lambda x: x[1])[0] if d else ""
     want = {best(shape_n.get((r["route_id"], "0")) or shape_n.get((r["route_id"], "1")) or {}) for r in routes}
+    want |= {best(v) for v in shape_n.values()}   # the usual shape for each direction, so vehicles can move along their line
     mshapes_ids = {m["shape"] for m in mtrips.values()}
     shapes = {}
     for s in rows("shapes.txt"):
@@ -104,6 +105,18 @@ def load_static():
         pts = [(a, b) for _, a, b in sorted(shapes.get(sid, []))]
         out.append([rid, r.get("route_short_name", ""), int(r.get("route_type") or 3), (r.get("route_color") or "1D71B8").upper(),
                     best(heads.get((rid, "0"), {})), best(heads.get((rid, "1"), {})), polyline(simplify(pts)) if pts else ""])
+    # detailed route shape for each direction (about 2 m accuracy): vehicles are moved along these between reports
+    rs = {}
+    for r in routes:
+        rid = r["route_id"]
+        if (r.get("route_type") or "") == "1":
+            continue
+        enc = []
+        for d in ("0", "1"):
+            pts = [(a, b) for _, a, b in sorted(shapes.get(best(shape_n.get((rid, d)) or {}), []))]
+            enc.append(polyline(simplify(pts, 0.00002)) if len(pts) > 1 else "")
+        if any(enc):
+            rs[rid] = enc
     stops, scoords = {}, {}
     for s in rows("stops.txt"):
         stops[s["stop_id"]] = s["stop_name"]
@@ -116,7 +129,7 @@ def load_static():
     ms = {m["shape"]: [m["r"], polyline(m["sh"])] for m in metro}
     sc = {k: [round(a, 5), round(b, 5)] for k, (a, b) in scoords.items()}   # stop positions, so smooth playback can halt vehicles at stops
     print(f"Timetable ready: {len(out)} lines, {len(stops)} stops, {len(metro)} metro trips.", flush=True)
-    return {"p": 1e5, "routes": out, "ms": ms, "sc": sc}, stops, trip_dir, metro, services
+    return {"p": 1e5, "routes": out, "ms": ms, "sc": sc, "rs": rs}, stops, trip_dir, metro, services
 
 
 # ---------------- metro: scheduled positions (Metrorex publishes no live feed) ----------------
