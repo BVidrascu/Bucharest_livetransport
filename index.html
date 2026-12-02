@@ -37,6 +37,11 @@ svg{display:block}
 .live .dot{background:var(--live);animation:pulse 2s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,167,93,.55)}70%,100%{box-shadow:0 0 0 7px rgba(34,167,93,0)}}
 .err{color:#d0303c}
+/* playback toggle */
+.seg{left:16px;top:68px;border-radius:999px;padding:4px;display:flex;gap:2px}
+.seg button{height:32px;padding:0 15px;border-radius:999px;font-size:13px;font-weight:600;color:var(--mute);transition:background .2s,color .2s}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-checked=true]{background:var(--fill);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12),inset 0 1px 0 var(--hi)}
 /* control stack */
 .ctl{right:16px;top:16px;border-radius:24px;padding:5px;display:flex;flex-direction:column;gap:2px}
 .ctl button{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:650}
@@ -82,6 +87,7 @@ svg{display:block}
 .maplibregl-ctrl-bottom-right{bottom:var(--safe-b)}
 .maplibregl-ctrl-attrib.maplibregl-compact{background:var(--glass)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:999px!important;color:var(--ink)}
 @media(max-width:700px){
+ .seg{top:60px}.seg button{height:30px;padding:0 13px}
  .chip span{display:none}.chip{padding:0 11px}.search{width:110px}
  .hud{font-size:13px;padding:8px 13px}.hud .hide-s{display:none}
  .card{left:12px;right:12px;width:auto}
@@ -96,6 +102,9 @@ svg{display:block}
 
 <div class="glass hud" id="status" role="status"><span class="dot"></span><b>Bucharest</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span></div>
 
+<div class="glass seg" role="radiogroup" aria-label="Playback mode"><button role="radio" data-m="smooth" aria-checked="true" title="Continuous motion, about 1 min behind live">Smooth</button><button role="radio" data-m="live" aria-checked="false" title="Latest positions, updating in steps">Live</button></div>
+<input type="checkbox" id="smooth" checked hidden>
+
 <div class="glass ctl" role="toolbar" aria-label="Map controls">
  <button id="zin" aria-label="Zoom in"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
  <button id="zout" aria-label="Zoom out"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 8h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
@@ -103,6 +112,7 @@ svg{display:block}
  <button id="north" aria-label="Point north"><svg id="needle" width="18" height="18" viewBox="0 0 18 18"><path d="M9 1.5l3.2 7.5H5.8z" fill="#d0303c"/><path d="M9 16.5L5.8 9h6.4z" fill="currentColor" opacity=".45"/></svg></button>
  <button id="tilt" aria-label="Switch to flat view">2D</button>
  <button id="home" aria-label="Whole city"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="6.5"/><circle cx="9" cy="9" r="1.6" fill="currentColor"/></svg></button>
+ <button id="themeBtn" aria-label="Theme: auto"><svg id="themeIcon" width="18" height="18" viewBox="0 0 18 18"></svg></button>
  <hr>
  <button id="setBtn" aria-label="Map settings" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 5h12M3 13h12"/><circle cx="7" cy="5" r="1.9" fill="var(--glass)"/><circle cx="11.5" cy="13" r="1.9" fill="var(--glass)"/></svg></button>
 </div>
@@ -121,7 +131,7 @@ svg{display:block}
  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
  <label class="tog">Route lines<input type="checkbox" class="sw" id="rts" checked></label>
  <label class="tog">Hide positions older than 10 min<input type="checkbox" class="sw" id="stale" checked></label>
- <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, every 10 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
+ <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
 </div>
 <div class="glass card" id="card" role="dialog" aria-live="polite"></div>
 <div class="glass tip" id="tip"></div>
@@ -140,19 +150,28 @@ const modeOf=r=>{const c=(r.color||'').toUpperCase();if(r.type===1)return 'metro
 function decode(s,f){s=s.replace(/!/g,'\\');let i=0,la=0,lo=0;const p=[];while(i<s.length){const o=[];for(let k=0;k<2;k++){let r=0,sh=0,b;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);o.push(r&1?~(r>>1):r>>1)}la+=o[0];lo+=o[1];p.push([lo/f,la/f])}return p}
 const ago=s=>s<60?Math.round(s)+' s':s<3600?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const dark=document.documentElement.dataset.theme==='dark'||(document.documentElement.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);
+// Theme: 'auto' follows the computer's setting; the choice is remembered in this browser.
+const sysDark=matchMedia('(prefers-color-scheme: dark)');
+let theme='auto';try{theme=localStorage.getItem('theme')||'auto'}catch(e){}
+const wantDark=()=>theme==='dark'||(theme==='auto'&&sysDark.matches);
+const setRootTheme=()=>{if(theme==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=theme};
+setRootTheme();let dark=wantDark();
+const styleUrl=()=>'https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron');
 if(SITE)document.querySelectorAll('a[href="flat"]').forEach(a=>a.remove());
 if(!window.maplibregl){$('msg').style.display='grid';$('msg').innerHTML='<p>The 3D map library could not load (no internet connection?).'+(SITE?'':'<br>The <a href="flat">flat map</a> works from the timetable alone.')+'</p>';throw 0}
 
+// Smooth playback: show the city DELAY seconds in the past, so every vehicle is between two known reports and can move continuously.
+const DELAY=(SITE&&SITE.delay)||60,WARM=0.33;   // WARM: while the history fills up, playback runs at 1-WARM speed instead of jumping back
+let hist={},skew=0,lag=Math.min(15,DELAY),lastFrame=0;const smooth=()=>$('smooth').checked;
 let routes=[],RT={},MS={},MT=[],bus=[],met=[],msBase=0,msFetch=0,veh=[],prev={},head={},snapTs=0,lastOk=0,anim=1,animStart=0,ready=false,follow=null;
 const enabled=new Set(MODES.map(m=>m.k));let sel=null,focusLine=null;
 const CITY={center:[26.1025,44.437],zoom:11.4,pitch:38,bearing:-10},CENTRE={center:[26.0985,44.4345],zoom:15.3,pitch:62,bearing:-28};
-const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron'),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,attributionControl:{compact:true}});
+const map=new maplibregl.Map({container:'map',style:styleUrl(),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,attributionControl:{compact:true}});
 
 // ---------- 3D vehicle models (extruded parts, metres) ----------
 const M3D=16.2; // zoom where models take over from dots
 const scaleAt=z=>Math.min(3,Math.max(1,2**(17.8-z))); // models are drawn larger than life until ~z17.8 so they stay legible
-const GLASS=dark?'#0b1216':'#22303a',UNDER='#16191c';
+let GLASS=dark?'#0b1216':'#22303a';const UNDER='#16191c';
 const CAR=19,CARS=6; // Metrorex six-car sets, ~19 m per car
 const SPEC={tram:{w:2.4,seg:[[-14.6,-5.15],[-4.85,4.85],[5.15,14.6]]},trolley:{w:2.55,seg:[[-6,6]]},bus:{w:2.55,seg:[[-6,6]]}};
 function parts(kind,color){const P=[],box=(f0,f1,r0,r1,b,t,c)=>P.push([f0,f1,r0,r1,b,t,c]);
@@ -184,7 +203,7 @@ function model(v,lo,la,hdg,color,kind,old,out,S){const h=hdg*Math.PI/180,sn=Math
 
 map.on('styleimagemissing',e=>{const m=/^a-([0-9A-Fa-f]{6})$/.exec(e.id);if(!m||map.hasImage(e.id))return;const s=64,c=document.createElement('canvas');c.width=c.height=s;const g=c.getContext('2d');g.fillStyle='#'+m[1];g.strokeStyle=dark?'#0c1115':'#fff';g.lineWidth=3;g.lineJoin='round';g.beginPath();g.moveTo(s/2,3);g.lineTo(s/2+9,18);g.lineTo(s/2-9,18);g.closePath();g.stroke();g.fill();map.addImage(e.id,g.getImageData(0,0,s,s),{pixelRatio:2})});
 
-map.on('load',()=>{
+function addLayers(){
  const layers=map.getStyle().layers;const firstSym=(layers.find(l=>l.type==='symbol')||{}).id;
  layers.filter(l=>l['source-layer']==='building'&&l.type==='fill').forEach(l=>map.setLayoutProperty(l.id,'visibility','none'));
  map.addLayer({id:'b3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:12,paint:{
@@ -202,8 +221,21 @@ map.on('load',()=>{
  map.addLayer({id:'v',type:'circle',source:'veh',paint:{'circle-color':['case',['boolean',['get','old'],false],dark?'#0c1115':'#ffffff',['boolean',['get','mt'],false],dark?'#0c1115':'#ffffff',['get','c']],'circle-radius':['interpolate',['linear'],['zoom'],10,2.5,13,4.5,16,8],'circle-stroke-width':['interpolate',['linear'],['zoom'],10,['case',['boolean',['get','mt'],false],2,1],15,['case',['boolean',['get','mt'],false],3.5,2]],'circle-stroke-color':['case',['boolean',['get','old'],false],['get','c'],['boolean',['get','mt'],false],['get','c'],dark?'#0c1115':'#ffffff'],'circle-pitch-alignment':'viewport','circle-opacity':op(1,0),'circle-stroke-opacity':op(1,0)}});
  map.addLayer({id:'v-sel',type:'circle',source:'veh',filter:['==',['get','id'],''],paint:{'circle-color':'rgba(0,0,0,0)','circle-radius':['interpolate',['linear'],['zoom'],10,9,15,15,18,40],'circle-stroke-width':2.5,'circle-stroke-color':dark?'#eef2f5':'#11161a','circle-pitch-alignment':'map'}});
  map.addLayer({id:'v-lab',type:'symbol',source:'veh',minzoom:14.3,layout:{'text-field':['get','s'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':['interpolate',['linear'],['zoom'],14.3,['literal',[0,-1.3]],16,['literal',[0,-2.6]],18,['literal',[0,-5]]]},paint:{'text-color':dark?'#eef2f5':'#11161a','text-halo-color':dark?'#0c1115':'#ffffff','text-halo-width':1.6}});
- ready=true;start();
-});
+ }
+map.on('load',()=>{addLayers();ready=true;start()});
+// Switching theme swaps the base map; our sources and layers are rebuilt on the new style.
+function applyTheme(){setRootTheme();const d=wantDark();drawThemeIcon();if(d===dark)return;dark=d;GLASS=dark?'#0b1216':'#22303a';for(const k in PARTS)delete PARTS[k];
+ if(!ready)return;ready=false;map.setStyle(styleUrl(),{diff:false});
+ map.once('style.load',()=>{addLayers();ready=true;routeGeo();
+  map.setLayoutProperty('b3d','visibility',$('bld').checked?'visible':'none');['r-net','r-metro'].forEach(l=>map.setLayoutProperty(l,'visibility',$('rts').checked?'visible':'none'));
+  setFocus(focusLine,false);if(sel)map.setFilter('v-sel',['==',['get','id'],sel.id]);vehGeo()})}
+function drawThemeIcon(){const i=$('themeIcon');const lbl={auto:'Theme: automatic (follows your computer). Click for light',light:'Theme: light. Click for dark',dark:'Theme: dark. Click for automatic'}[theme];$('themeBtn').setAttribute('aria-label',lbl);$('themeBtn').title=lbl;
+ i.innerHTML=theme==='light'?'<circle cx="9" cy="9" r="3.4" fill="currentColor"/><g stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 1.8v1.8M9 14.4v1.8M1.8 9h1.8M14.4 9h1.8M3.9 3.9l1.3 1.3M12.8 12.8l1.3 1.3M3.9 14.1l1.3-1.3M12.8 5.2l1.3-1.3"/></g>'
+  :theme==='dark'?'<path d="M14.6 11.4A6.2 6.2 0 0 1 6.6 3.4a6.2 6.2 0 1 0 8 8z" fill="currentColor"/>'
+  :'<circle cx="9" cy="9" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/><text x="9" y="9" font-size="0">A</text>'}
+drawThemeIcon();
+$('themeBtn').onclick=()=>{theme={auto:'light',light:'dark',dark:'auto'}[theme];try{localStorage.setItem('theme',theme)}catch(e){}applyTheme()};
+sysDark.addEventListener('change',()=>{if(theme==='auto')applyTheme()});
 map.on('error',e=>{if(!ready&&e&&e.error&&/style|fetch/i.test(String(e.error.message))){$('msg').style.display='grid';$('msg').innerHTML='<p>The map tiles could not load.<br>The <a href="flat">flat map</a> works without them.</p>'}});
 
 function routeGeo(){const full=new Set(Object.values(MS).map(s=>s.r));   // metro lines drawn from the same full-detail track the trains run on
@@ -212,16 +244,28 @@ function visible(v){const r=RT[v.r];const m=r?r.mode:'bus';if(!enabled.has(m))re
 function vehGeo(){if(!ready)return;const t=anim<1?(anim<.5?2*anim*anim:1-(-2*anim+2)**2/2):1;
  const z=map.getZoom(),show3d=$('models').checked&&z>=M3D-.6,S=scaleAt(z);const bb=show3d?map.getBounds():null;const pad=.004;
  const pts=[],polys=[];
- for(const v of veh){if(!visible(v))continue;const r=RT[v.r];let la=v.la,lo=v.lo;const p=prev[v.id];if(p&&t<1){la=p[0]+(v.la-p[0])*t;lo=p[1]+(v.lo-p[1])*t}
+ const sm=smooth();
+ for(const v of veh){if(!visible(v))continue;const r=RT[v.r];let la=v.la,lo=v.lo;
+  if(sm&&!v.metro){if(v.px!=null){la=v.py;lo=v.px}}else{const p=prev[v.id];if(p&&t<1){la=p[0]+(v.la-p[0])*t;lo=p[1]+(v.lo-p[1])*t}}
+  const hd=sm&&!v.metro&&v.ph!=null?v.ph:(v.metro?v.be:head[v.id]);
   const col=r?'#'+r.color:'#1D71B8',old=v.age>600;
-  pts.push({type:'Feature',properties:{id:v.id,mt:!!v.metro,c:col,h:r?r.color:'1D71B8',s:r?r.short:'',be:v.be,old},geometry:{type:'Point',coordinates:[lo,la]}});
+  pts.push({type:'Feature',properties:{id:v.id,mt:!!v.metro,c:col,h:r?r.color:'1D71B8',s:r?r.short:'',be:hd!=null&&hd>=0?Math.round(hd):-1,old},geometry:{type:'Point',coordinates:[lo,la]}});
   if(show3d&&lo>bb.getWest()-pad&&lo<bb.getEast()+pad&&la>bb.getSouth()-pad&&la<bb.getNorth()+pad){
    if(v.metro){const L=v.sh.cum[v.sh.cum.length-1],H=CAR*CARS/2,dc=L>2*H?Math.max(H,Math.min(L-H,v.dist)):L/2;for(let i=0;i<CARS;i++){const [cl,ca,ch]=poseAt(v.sh,dc+CAR*(CARS-1)/2-CAR*i,CAR*.42);model(v,cl,ca,ch,col,i===0?'carF':i===CARS-1?'carR':'carM',false,polys,1)}}  // true scale, each car follows the track
-   else model(v,lo,la,head[v.id]??0,col,r?r.mode:'bus',old,polys,S);}
+   else model(v,lo,la,hd??0,col,r?r.mode:'bus',old,polys,S);}
   if(follow===v.id)map.jumpTo({center:[lo,la]});}
  map.getSource('veh').setData({type:'FeatureCollection',features:pts});
  map.getSource('veh3d').setData({type:'FeatureCollection',features:polys});}
-function tick(now){if(anim<1){anim=reduce?1:Math.min(1,(now-animStart)/1400);vehGeo()}requestAnimationFrame(tick)}
+function sampleAt(h,T,v){if(!h||!h.length)return null;const A=h[0],L=h[h.length-1];
+ if(T<=A.t)return [A.la,A.lo,A.be>=0?A.be:v.ph,A];if(T>=L.t)return [L.la,L.lo,v.ph??(L.be>=0?L.be:null),L];
+ let i=h.length-2;while(i>0&&h[i].t>T)i--;const a=h[i],b=h[i+1],f=(T-a.t)/(b.t-a.t),dy=(b.la-a.la)*110540,dx=(b.lo-a.lo)*79000;
+ const hd=Math.hypot(dx,dy)>3?(Math.atan2(dx,dy)*180/Math.PI+360)%360:(v.ph??(b.be>=0?b.be:null));
+ return [a.la+(b.la-a.la)*f,a.lo+(b.lo-a.lo)*f,hd,f<.5?a:b]}
+function playback(){const T=Date.now()/1000+skew-lag;for(const v of bus){const s=sampleAt(hist[v.id],T,v);if(s){v.py=s[0];v.px=s[1];v.ph=s[2];v.pstop=s[3].stop;v.pst=s[3].st}}}
+function tick(now){requestAnimationFrame(tick);
+ if(smooth()){if(!ready||now-lastFrame<50)return;const dt=lastFrame?Math.min(5,(now-lastFrame)/1000):0;lastFrame=now;
+  if(lag<DELAY)lag=Math.min(DELAY,lag+dt*WARM);if(MT.length)updMetro();playback();vehGeo()}
+ else{lastFrame=0;if(anim<1){anim=reduce?1:Math.min(1,(now-animStart)/1400);vehGeo()}}}
 requestAnimationFrame(tick);
 let mvT=0;map.on('moveend',()=>{if(anim>=1&&!follow){clearTimeout(mvT);mvT=setTimeout(vehGeo,60)}});
 let zq=false;map.on('zoom',()=>{if(anim>=1&&!zq&&map.getZoom()>=M3D-.7){zq=true;requestAnimationFrame(()=>{zq=false;vehGeo()})}});
@@ -238,12 +282,13 @@ const byId=id=>veh.find(v=>v.id===id);
 const nameOf=r=>(r.mode==='tram'?'Tram ':r.mode==='trolley'?'Trolleybus ':r.mode==='metro'?'Metro ':r.mode==='reg'?'Ilfov bus ':r.mode==='night'?'Night bus ':'Bus ')+r.short;
 const headOf=v=>{const r=RT[v.r];if(!r)return '';return (v.d===1?r.h1:r.h0)||r.h0||r.h1||''};
 function select(v){sel=v;const c=$('card');if(ready)map.setFilter('v-sel',['==',['get','id'],v?v.id:'']);if(!v){c.style.display='none';follow=null;return}
+ const shown=smooth()&&!v.metro&&v.pstop!=null,stp=shown?v.pstop:v.stop,sst=shown?v.pst:v.st;   // in smooth mode, the stop for the moment on screen
  const r=RT[v.r];const col=r?'#'+r.color:'#1D71B8';const age=(Date.now()/1000-snapTs)+v.age;
  c.innerHTML=`<div class="hd"><span class="badge" style="background:${col}">${esc(r?r.short:'?')}</span><div><div class="to">${esc(headOf(v)||'—')}</div><div class="sub">${esc(r?nameOf(r):'')}</div></div><button class="x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
- <dl>${v.stop?`<dt>${v.st===1?(v.metro?'At station':'At stop'):(v.metro?'Next station':'Next stop')}</dt><dd>${esc(v.stop)}</dd>`:''}${v.metro?'':`<dt>Updated</dt><dd>${ago(Math.max(0,age))} ago</dd>`}${v.label?`<dt>Vehicle</dt><dd>${esc(v.label)}</dd>`:''}</dl>${v.metro?'<p class="sub" style="margin:10px 0 0">Position from the timetable. Metrorex publishes no live train data, so delays won’t show.</p>':''}
+ <dl>${stp?`<dt>${sst===1?(v.metro?'At station':'At stop'):(v.metro?'Next station':'Next stop')}</dt><dd>${esc(stp)}</dd>`:''}${v.metro?'':`<dt>Updated</dt><dd>${ago(Math.max(0,age))} ago</dd>`}${v.label?`<dt>Vehicle</dt><dd>${esc(v.label)}</dd>`:''}</dl>${v.metro?'<p class="sub" style="margin:10px 0 0">Position from the timetable. Metrorex publishes no live train data, so delays won’t show.</p>':''}
  <div class="acts"><button class="act${follow===v.id?' on':''}" id="fol">${follow===v.id?'Following':'Follow'}</button><button class="act" id="only">Only line ${esc(r?r.short:'')}</button></div>`;
  c.style.display='block';c.querySelector('.x').onclick=()=>select(null);$('only').onclick=()=>setFocus(v.r,true);
- $('fol').onclick=()=>{if(follow===v.id){follow=null;select(v);return}follow=null;map.flyTo({center:[v.lo,v.la],zoom:18.3,pitch:66,bearing:head[v.id]??map.getBearing(),duration:reduce?0:2400});map.once('moveend',()=>{follow=v.id;select(byId(v.id))});}}
+ $('fol').onclick=()=>{if(follow===v.id){follow=null;select(v);return}follow=null;map.flyTo({center:smooth()&&v.px!=null?[v.px,v.py]:[v.lo,v.la],zoom:18.3,pitch:66,bearing:(smooth()?v.ph:head[v.id])??map.getBearing(),duration:reduce?0:2400});map.once('moveend',()=>{follow=v.id;select(byId(v.id))});}}
 
 // ---------- dock, sheets ----------
 function render(){
@@ -269,7 +314,12 @@ $('q').addEventListener('focus',()=>{if(!$('linesSheet').classList.contains('ope
 $('q').addEventListener('input',render);
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){const q=$('q').value.trim().toLowerCase();const r=routes.find(r=>r.short.toLowerCase()===q);if(r){closeSheets();$('q').value='';$('q').blur();setFocus(r.id,true)}}if(e.key==='Escape')closeSheets()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheets();select(null)}});
-$('stale').onchange=()=>{render();vehGeo()};$('models').onchange=vehGeo;
+$('stale').onchange=()=>{render();vehGeo()};
+$('smooth').onchange=()=>{lag=Math.min(lag,15,DELAY);lastFrame=0;if(!$('smooth').checked){anim=1;updMetro();vehGeo()}status()};
+function setMode(m){$('smooth').checked=m==='smooth';document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.m===m)));try{localStorage.setItem('playback',m)}catch(e){}$('smooth').onchange()}
+document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.getAttribute('aria-checked')!=='true')setMode(b.dataset.m)});
+document.querySelector('.seg').addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const m=smooth()?'live':'smooth';setMode(m);document.querySelector(`.seg [data-m=${m}]`).focus()}});
+try{if(localStorage.getItem('playback')==='live')setMode('live')}catch(e){}$('models').onchange=vehGeo;
 $('bld').onchange=e=>ready&&map.setLayoutProperty('b3d','visibility',e.target.checked?'visible':'none');
 $('rts').onchange=e=>ready&&['r-net','r-metro'].forEach(l=>map.setLayoutProperty(l,'visibility',e.target.checked?'visible':'none'));
 const D=()=>reduce?0:1600;
@@ -282,7 +332,7 @@ let atCity=false;$('home').onclick=()=>{follow=null;map.flyTo({...(atCity?CENTRE
 
 // ---------- status + data ----------
 function status(){const s=$('status');if(!lastOk)return;const a=Date.now()/1000-lastOk;s.classList.add('live');
- $('stxt').innerHTML=a>45?`<span class="err">feed silent ${ago(a)}</span>`:`live · ${ago(Math.max(0,Date.now()/1000-snapTs))} ago`}
+ $('stxt').innerHTML=a>45?`<span class="err">feed silent ${ago(a)}</span>`:smooth()?(lag<DELAY-1?`smooth · catching up, ${Math.round(lag)} s behind`:`smooth · ${Math.round(lag)} s behind live`):`live · ${ago(Math.max(0,Date.now()/1000-snapTs))} ago`}
 setInterval(()=>{status();if(sel&&$('card').style.display==='block'){const n=byId(sel.id);if(n)select(n)}},1000);
 async function getVehicles(){
  if(!SITE){const r=await fetch('api/vehicles',{cache:'no-store'});if(!r.ok)throw 0;return r.json()}
@@ -290,21 +340,27 @@ async function getVehicles(){
  [j.msec,j.m]=activeMetro();return j}
 async function poll(){try{const j=await getVehicles();lastOk=Date.now()/1000;
   const old={};veh.forEach(v=>old[v.id]=[v.la,v.lo]);
+  const was={};bus.forEach(v=>was[v.id]=v);
   bus=j.v.map(x=>({id:String(x[8]||x[0]+x[2]),r:x[0],d:x[1],la:x[2],lo:x[3],be:x[4],age:x[5],stop:x[6],label:x[7],st:x[9]}));snapTs=j.ts;prev={};
+  skew=j.ts-Date.now()/1000;   // feed clock minus this computer's clock
+  for(const v of bus){const o=was[v.id];if(o){v.px=o.px;v.py=o.py;v.ph=o.ph}
+   const t=j.ts-v.age,h=hist[v.id]||(hist[v.id]=[]),L=h[h.length-1];if(!L||t>L.t+.5)h.push({t,la:v.la,lo:v.lo,be:v.be,stop:v.stop,st:v.st});
+   while(h.length>2&&h[1].t<j.ts-lag-90)h.shift()}
+  for(const id in hist){const h=hist[id];if(h[h.length-1].t<j.ts-900)delete hist[id]}
   MT=(j.m||[]).map(x=>({r:x[0],d:x[1],shape:x[2],id:x[3],off:x[4],k:x[5]}));msBase=j.msec||0;msFetch=Date.now()/1000;updMetro();
   for(const v of bus){const o=old[v.id];if(o)prev[v.id]=o;
    const moved=o?Math.hypot((v.la-o[0])*110540,(v.lo-o[1])*79000):0;
    if(v.be>=0)head[v.id]=v.be;else if(moved>4)head[v.id]=(Math.atan2((v.lo-o[1])*79000,(v.la-o[0])*110540)*180/Math.PI+360)%360}
-  anim=0;animStart=performance.now();render();vehGeo()}catch(e){}status()}
+  if(!smooth()){anim=0;animStart=performance.now()}render();if(!smooth())vehGeo()}catch(e){}status()}
 // metro: placed every 100 ms from the timetable along the full-detail track shape
 function along(sh,d){const c=sh.cum,p=sh.p;d=Math.max(0,Math.min(c[c.length-1],d));let lo=0,hi=c.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(c[m]<=d)lo=m;else hi=m}const s=c[hi]-c[lo],f=s?(d-c[lo])/s:0;return [p[lo][0]+f*(p[hi][0]-p[lo][0]),p[lo][1]+f*(p[hi][1]-p[lo][1])]}
 function poseAt(sh,d,half){const a=along(sh,d-half),b=along(sh,d+half),c=along(sh,d);return [c[0],c[1],(Math.atan2((b[0]-a[0])*79300,(b[1]-a[1])*111320)*180/Math.PI+360)%360]}
-function updMetro(){const tb=msBase+(Date.now()/1000-msFetch);met=[];
+function updMetro(){const tb=msBase+(Date.now()/1000-msFetch)-(smooth()?lag:0);met=[];
  for(const m of MT){const sh=MS[m.shape],k=m.k,t=tb+m.off;if(!sh||t<k[0][0]||t>k[k.length-1][1])continue;let i=0;while(i<k.length-1&&k[i+1][0]<=t)i++;
   let d,nx,st;if(t<=k[i][1]||i===k.length-1){d=k[i][2];nx=k[i][3];st=1}else{const a=k[i],b=k[i+1],f=(t-a[1])/Math.max(1,b[0]-a[1]);d=a[2]+f*(b[2]-a[2]);nx=b[3];st=2}
   const [lo,la,be]=poseAt(sh,d,10);met.push({id:'m:'+m.id,r:m.r,d:m.d,la,lo,be,age:0,stop:nx,label:'',st,metro:true,sh,dist:d})}
  veh=bus.concat(met)}
-setInterval(()=>{if(!MT.length||!ready)return;updMetro();if(anim>=1)vehGeo()},100);
+setInterval(()=>{if(!MT.length||!ready||smooth())return;updMetro();if(anim>=1)vehGeo()},100);
 // ---- GitHub Pages mode: decode the GTFS-Realtime protobuf and work out the metro timetable in the browser ----
 function pbd(b,s=0,e=b.length){const o=[];let p=s;const v=()=>{let r=0,m=1,x;do{x=b[p++];r+=(x&127)*m;m*=128}while(x&128);return r};
  while(p<e){const k=v(),f=Math.floor(k/8),w=k&7;if(w===0)o.push([f,v()]);else if(w===2){const l=v();o.push([f,b.subarray(p,p+l)]);p+=l}else if(w===5){o.push([f,new DataView(b.buffer,b.byteOffset+p,4).getFloat32(0,true)]);p+=4}else if(w===1){o.push([f,new DataView(b.buffer,b.byteOffset+p,8).getFloat64(0,true)]);p+=8}else throw new Error('wire type '+w)}return o}

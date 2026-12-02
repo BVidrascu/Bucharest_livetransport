@@ -190,6 +190,18 @@ def build_metro(z, mtrips, shapes, scoords, names):
                 knots[i][0] = knots[i][1] = round(ta + f * (tb - ta))
         knots = [k for k in knots[timed[0]:timed[-1] + 1]]
         out.append({"id": tid, "r": m["r"], "d": m["d"], "svc": m["svc"], "shape": m["shape"], "k": knots, "t0": knots[0][0], "t1": knots[-1][1]})
+    # TPBI's timetable contains some metro trips with impossible running times (an M4 run listed as taking hours).
+    # Keep only trips that average at least 15 km/h and take at most 1.6x the typical time for the same stretch of track.
+    import statistics
+    groups = {}
+    for m in out:
+        m["_dur"] = max(1, m["t1"] - m["t0"]); m["_dist"] = m["k"][-1][2] - m["k"][0][2]
+        groups.setdefault((m["shape"], round(m["_dist"] / 250)), []).append(m["_dur"])
+    med = {g: statistics.median(v) for g, v in groups.items()}
+    keep = [m for m in out if m["_dist"] / m["_dur"] >= 4.2 and m["_dur"] <= 1.6 * med[(m["shape"], round(m["_dist"] / 250))]]
+    if len(keep) < len(out):
+        print(f"Skipped {len(out) - len(keep)} metro trips with impossible running times in the TPBI timetable.", flush=True)
+    out = keep
     for m in out:
         m["sh"], m["cum"] = shapes[m["shape"]], cum_cache[m["shape"]]
     return out
