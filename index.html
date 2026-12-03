@@ -27,7 +27,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0;overscroll-behavior:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
-html{background:light-dark(#f2f3f0,#0e1216)}
+html{background:light-dark(#f2f3f0,#0e1216);--pagebg:light-dark(#f2f3f0,#0e1216)}
 body{background:transparent;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
 #map{position:fixed;inset:0}
 .glass{position:absolute;background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.9);backdrop-filter:blur(22px) saturate(1.9);border:1px solid var(--edge);
@@ -129,6 +129,11 @@ svg{display:block}
  .sheet{max-height:calc(100dvh - 92px - var(--safe-b) - var(--safe-t))}.card{max-height:calc(100dvh - 92px - var(--safe-b) - var(--safe-t))}
  .credits{white-space:nowrap}
 }
+/* phones: the map dissolves into the page colour at the top and bottom edges, where Safari's status bar and toolbar sit */
+.edge{position:fixed;left:0;right:0;pointer-events:none;z-index:1;display:none}
+.edge.t{top:0;height:calc(var(--safe-t) + 30px);background:linear-gradient(var(--pagebg),transparent)}
+.edge.b{bottom:0;height:calc(var(--safe-b) + 38px);background:linear-gradient(transparent,var(--pagebg) 85%)}
+@media(pointer:coarse){.edge{display:block}}
 /* touch screens: larger targets where there is room */
 @media(pointer:coarse){.seg button{height:34px}.card .x{width:36px;height:36px}.act{height:40px}.tsec .now{height:32px;padding:0 12px}}
 @media(prefers-reduced-motion:reduce){.live .dot{animation:none}.sheet{transition:none}}
@@ -172,11 +177,12 @@ svg{display:block}
  <div class="tsec"><div class="row"><span>Time of day</span><output id="todOut">now</output></div>
   <div style="display:flex;gap:10px;align-items:center"><input type="range" id="tod" min="0" max="23.75" step="0.25" aria-label="Time of day shown on the map"><button class="now" id="todNow">Now</button></div>
   <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>
-  <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="snow" aria-pressed="false">Snow</button></div></div>
+  <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="storm" aria-pressed="false">Storm</button><button data-w="snow" aria-pressed="false">Snow</button></div></div>
  <p class="note" id="carNote"></p>
  <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
 </div>
 <canvas id="wx" aria-hidden="true"></canvas>
+<div class="edge t" aria-hidden="true"></div><div class="edge b" aria-hidden="true"></div>
 <div class="credits" id="credits"></div>
 <div class="glass card" id="card" role="dialog" aria-live="polite"></div>
 <div class="glass tip" id="tip"></div>
@@ -189,7 +195,7 @@ svg{display:block}
 const $=id=>document.getElementById(id);
 const SITE=window.SITE_CONFIG||null;const SAT=!!window.SAT_MODE;   // SAT_MODE: set by satellite/index.html, puts satellite imagery under the map
 // ---- day/night + weather state ----
-const RAD=Math.PI/180;let tOff=0,WX={},wxMode='live',wxKind=null,wxInt=0;
+const RAD=Math.PI/180;let tOff=0,WX={},wxMode='live',wxKind=null,wxInt=0,wxStorm=false;
 const simNow=()=>new Date(Date.now()+tOff);
 // Sun position for Bucharest (after V. Agafonkin's SunCalc): altitude above the horizon and azimuth clockwise from north, in degrees.
 function sunPos(date){const lat=44.43*RAD,lw=-26.10*RAD,d=date/86400000-0.5+2440588-2451545,M=RAD*(357.5291+0.98560028*d),
@@ -674,7 +680,7 @@ function tintMap(col,amt){const key=col+amt.toFixed(3);if(key===tintNow)return;t
 // toolbar with the page colour, so this makes them continue the map instead of showing grey bands.
 function pageBg(){const st=map.getStyle();const bg=st&&st.layers.find(l=>l.type==='background');let c=bg&&map.getPaintProperty(bg.id,'background-color');
  if(c&&typeof c==='object'&&'r' in c)c=`rgb(${Math.round(c.r*255)},${Math.round(c.g*255)},${Math.round(c.b*255)})`;
- if(typeof c!=='string')c=dark?'#0e1216':'#f2f3f0';document.documentElement.style.backgroundColor=c;const m=document.getElementById('themeColor');if(m)m.content=c}
+ if(typeof c!=='string')c=dark?'#0e1216':'#f2f3f0';document.documentElement.style.backgroundColor=c;document.documentElement.style.setProperty('--pagebg',c);const m=document.getElementById('themeColor');if(m)m.content=c}
 const OURS=new Set(['b3d','b3d-roof','n-spill','n-street','shadows','routes','r-net','r-metro','r-focus','v-glow','v','v-sel','v-dir','v-lab','sat']);
 // ---- shadows: each building's footprint is pushed away from the sun by height ÷ tan(sun altitude). Its exact shadow is the
 // footprint at its base, the footprint at its roof, and every wall swept between the two. All shadows are painted in one colour
@@ -744,28 +750,75 @@ function nightLights(on){if(!map.getLayer('b3d')||on===isNight&&map.getLayer('b3
 const WMO={0:'clear',1:'mostly clear',2:'partly cloudy',3:'overcast',45:'fog',48:'fog',51:'light drizzle',53:'drizzle',55:'heavy drizzle',56:'freezing drizzle',57:'freezing drizzle',61:'light rain',63:'rain',65:'heavy rain',66:'freezing rain',67:'freezing rain',71:'light snow',73:'snow',75:'heavy snow',77:'snow grains',80:'rain showers',81:'rain showers',82:'heavy showers',85:'snow showers',86:'snow showers',95:'thunderstorm',96:'thunderstorm',99:'thunderstorm'};
 async function getWeather(){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=44.43&longitude=26.10&current=temperature_2m,precipitation,rain,showers,snowfall,cloud_cover,weather_code,wind_speed_10m,wind_direction_10m&timezone=Europe%2FBucharest');
  const c=(await r.json()).current;WX={temp:c.temperature_2m,pr:c.precipitation,rain:(c.rain||0)+(c.showers||0),snow:c.snowfall||0,cloud:c.cloud_cover,code:c.weather_code,wind:c.wind_speed_10m,wdir:c.wind_direction_10m}}catch(e){}setWx()}
-function setWx(){const code=WX.code;let k=null,i=.45;
- if(wxMode==='rain'){k='rain';i=.55}else if(wxMode==='snow'){k='snow';i=.55}else if(wxMode==='live'){
+function setWx(){const code=WX.code;let k=null,i=.45;wxStorm=false;
+ if(wxMode==='rain'){k='rain';i=.55}else if(wxMode==='storm'){k='rain';i=.8;wxStorm=true}else if(wxMode==='snow'){k='snow';i=.55}else if(wxMode==='live'){
   if(WX.snow>0||[71,73,75,77,85,86].includes(code)){k='snow';i=clamp01((WX.snow||.3)/1.5)}
-  else if(WX.rain>0||(code>=51&&code<=67)||(code>=80&&code<=82)||code>=95){k='rain';i=clamp01((WX.pr||WX.rain||.5)/4)}}
+  else if(WX.rain>0||(code>=51&&code<=67)||(code>=80&&code<=82)||code>=95){k='rain';i=clamp01((WX.pr||WX.rain||.5)/4);wxStorm=code>=95}}
  wxKind=k;wxInt=Math.max(.2,i);$('wxNow').textContent=WX.temp!=null?`${Math.round(WX.temp)} °C · ${WMO[code]??'—'}`:'unavailable';
  document.querySelectorAll('#wxSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.w===wxMode)));applySun()}
 getWeather();setInterval(getWeather,600000);
 $('wxSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;wxMode=b.dataset.w;setWx()};
-const wxc=$('wx'),wctx=wxc.getContext('2d');let drops=[],wxLast=0;
-const wxFit=()=>{wxc.width=innerWidth;wxc.height=innerHeight};wxFit();addEventListener('resize',wxFit);
-function newDrop(any){const snow=wxKind==='snow',W=wxc.width,H=wxc.height;return {x:Math.random()*(W+120)-60,y:any?Math.random()*H:-30-Math.random()*80,
- s:snow?35+Math.random()*55:850+Math.random()*450,l:12+Math.random()*12,r:.8+Math.random()*1.9,p:Math.random()*6.3}}
-function wxLoop(now){requestAnimationFrame(wxLoop);const W=wxc.width,H=wxc.height;
- if(!wxKind||reduce){if(drops.length){drops=[];wctx.clearRect(0,0,W,H)}wxLast=0;return}
- const dt=wxLast?Math.min(.05,(now-wxLast)/1000):0;wxLast=now;const snow=wxKind==='snow',n=Math.round((snow?110:150)+(snow?260:450)*wxInt);
- if(drops.length&&(drops[0].snow!==snow))drops=[];while(drops.length<n){const d=newDrop(true);d.snow=snow;drops.push(d)}drops.length=n;
- const drift=Math.sin(((WX.wdir??270)+180-map.getBearing())*RAD)*Math.min(WX.wind??10,45)*5;
- wctx.clearRect(0,0,W,H);
- if(!snow){wctx.strokeStyle=dark?'rgba(180,200,230,.36)':'rgba(95,115,140,.42)';wctx.lineWidth=1.1;wctx.beginPath();
-  for(const d of drops){d.y+=d.s*dt;d.x+=drift*dt;if(d.y>H+30||d.x<-80||d.x>W+80)Object.assign(d,newDrop(false),{snow});const k=d.l/d.s;wctx.moveTo(d.x,d.y);wctx.lineTo(d.x-drift*k,d.y-d.l)}wctx.stroke()}
- else{wctx.fillStyle=dark?'rgba(235,242,250,.85)':'rgba(255,255,255,.95)';wctx.shadowColor='rgba(0,0,0,.25)';wctx.shadowBlur=dark?0:2;
-  for(const d of drops){d.y+=d.s*dt;d.x+=(Math.sin(now/900+d.p)*16+drift*.35)*dt;if(d.y>H+10||d.x<-40||d.x>W+40)Object.assign(d,newDrop(false),{snow});wctx.beginPath();wctx.arc(d.x,d.y,d.r,0,6.283);wctx.fill()}wctx.shadowBlur=0}}
+// ---- rain and snow (drawn over the map on one canvas) ----
+// Drops and flakes sit at different depths: far ones small, faint and slow, near ones large, bright and fast, which gives the
+// weather depth. Rain falls as streaks with a fading tail, slanted by the wind, and splashes in small rings on the ground;
+// heavy rain and snow put a light haze over the city, and thunderstorms flash. Snowflakes sway as they fall, and the nearest are soft, out of focus.
+function makeWeather(cv){
+ const ctx=cv.getContext('2d');let W=0,H=0,DPR=1,P=[],SPL=[],kindNow=null,last=0,hazeK='',hazeG=null,flashT=0,nextFlash=0;const SPR={};
+ const fit=()=>{DPR=Math.min(window.devicePixelRatio||1,2);W=cv.clientWidth||innerWidth;H=cv.clientHeight||innerHeight;cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);hazeK='';for(const k in SPR)delete SPR[k]};
+ const area=()=>Math.max(.35,Math.min(1.6,W*H/(1280*800)));
+ function drop(any,s){const z=Math.random()**1.4,top=-40-Math.random()*120;
+  return {z,x:Math.random()*(W+200)-100,y:any?Math.random()*H:top,v:(700+700*z)*(.9+Math.random()*.2),l:8+14*z,ty:z>.8?1e9:H*(.06+.94*Math.random()**.8)}}
+ function flake(any){const z=Math.random()**1.6;return {z,x:Math.random()*(W+120)-60,y:any?Math.random()*H:-12-Math.random()*60,r:1.05+3.6*z**1.3,
+  v:16+62*z+Math.random()*12,amp:5+24*z,fr:.35+.9*Math.random(),ph:Math.random()*6.283}}
+ // soft round flake images, one per size step; light theme flakes carry a faint shadow so they read on the pale map
+ function sprite(r,soft,dark){const k=(r*4|0)+(soft?'s':'')+(dark?'d':'');if(SPR[k])return SPR[k];const R=Math.ceil((r+3)*DPR),c=document.createElement('canvas');c.width=c.height=R*2;const g=c.getContext('2d');
+  if(!dark){const sr=(r*(soft?1.3:1.05)+1.6)*DPR,sg=g.createRadialGradient(R,R+.5*DPR,r*.6*DPR,R,R+.5*DPR,sr);sg.addColorStop(0,'rgba(30,44,62,.62)');sg.addColorStop(.55,'rgba(30,44,62,.34)');sg.addColorStop(1,'rgba(30,44,62,0)');g.fillStyle=sg;g.fillRect(0,0,R*2,R*2)}
+  const gr=g.createRadialGradient(R,R,0,R,R,r*DPR*(soft?1.5:1.1));gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(soft?.25:.55,'rgba(255,255,255,.95)');gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr;g.beginPath();g.arc(R,R,r*DPR*(soft?1.5:1.1),0,6.283);g.fill();return SPR[k]=c}
+ function haze(kind,int,dark){const k=kind+int.toFixed(2)+dark+W+H;if(k===hazeK)return hazeG;hazeK=k;const g=ctx.createLinearGradient(0,0,0,H);
+  if(kind==='snow'){const c=dark?'200,212,228':'236,241,246',a=dark?.05+.08*int:.08+.16*int;g.addColorStop(0,`rgba(${c},${a})`);g.addColorStop(.55,`rgba(${c},${a*.45})`);g.addColorStop(1,`rgba(${c},${a*.2})`)}
+  else{const c=dark?'14,20,28':'112,128,146',a=dark?.08+.12*int:.05+.12*int;g.addColorStop(0,`rgba(${c},${a})`);g.addColorStop(.6,`rgba(${c},${a*.4})`);g.addColorStop(1,`rgba(${c},${a*.15})`)}
+  return hazeG=g}
+ // s: {kind:'rain'|'snow'|null, int:0..1, dark, drift (px/s sideways), pitch (deg), storm, still (reduced motion)}
+ function frame(now,s){const kind=s.kind;
+  if(!kind){if(kindNow){P=[];SPL=[];kindNow=null;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height)}last=0;return}
+  if(!W)fit();const dt=last?Math.min(.05,(now-last)/1000):0;last=now;
+  if(kind!==kindNow){P=[];SPL=[];kindNow=kind}
+  const n=s.still?0:Math.round((kind==='snow'?110+420*s.int:160+700*s.int)*area());
+  while(P.length<n)P.push(kind==='snow'?flake(true):drop(true));if(P.length>n)P.length=n;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
+  ctx.fillStyle=haze(kind,s.int,s.dark);ctx.fillRect(0,0,W,H);
+  const drift=s.drift||0,tilt=Math.max(.35,Math.sin(Math.max(10,s.pitch??60)*Math.PI/180)*1.08);
+  if(kind==='rain'){
+   const col=s.dark?'198,212,232':'58,76,100',B=[[],[],[]];
+   for(const d of P){d.y+=d.v*dt;d.x+=drift*(.55+.6*d.z)*dt;
+    if(d.y>=d.ty){if(SPL.length<140)SPL.push({x:d.x,y:d.ty,t:0,R:(1.4+3.6*d.z)*(.45+.55*d.ty/H)});Object.assign(d,drop(false))}
+    else if(d.y-d.l>H+10||d.x<-140||d.x>W+140)Object.assign(d,drop(false));
+    B[d.z<.35?0:d.z<.7?1:2].push(d)}
+   B.forEach((b,i)=>{if(!b.length)return;const a=(s.dark?[.28,.4,.55]:[.36,.5,.66])[i]*(.8+.2*s.int),w=[.6,.8,1.05][i];ctx.lineCap='round';
+    for(const part of [0,1]){ctx.beginPath();for(const d of b){const L=d.l*tilt,k=L/d.v,hx=d.x,hy=d.y,tx=hx-drift*(.55+.6*d.z)*k,ty=hy-L;
+      if(part===0){ctx.moveTo(tx,ty);ctx.lineTo(hx,hy)}else{ctx.moveTo(hx+(tx-hx)*.38,hy+(ty-hy)*.38);ctx.lineTo(hx,hy)}}
+     ctx.strokeStyle=`rgba(${col},${part?a:a*.45})`;ctx.lineWidth=w;ctx.stroke()}});
+   ctx.lineWidth=.7;ctx.strokeStyle=`rgb(${col})`;
+   for(let i=SPL.length-1;i>=0;i--){const p=SPL[i];p.t+=dt/.34;if(p.t>=1){SPL.splice(i,1);continue}
+    const r=.6+p.R*(1-(1-p.t)**2);ctx.globalAlpha=.5*(1-p.t)**1.4;ctx.beginPath();ctx.ellipse(p.x,p.y,r,r*.34,0,0,6.283);ctx.stroke()}
+   ctx.globalAlpha=1;
+   if(s.storm&&!s.still){if(!nextFlash)nextFlash=now+4000+Math.random()*9000;if(now>=nextFlash){flashT=now;nextFlash=now+6000+Math.random()*16000}
+    const e=(now-flashT)/1000;if(flashT&&e<.9){const f=Math.max(0,1-e/.12)*.9+(e>.18&&e<.9?Math.max(0,1-(e-.18)/.5)*.6:0);
+     if(f>0){ctx.fillStyle=`rgba(236,242,255,${(s.dark?.5:.32)*f})`;ctx.fillRect(0,0,W,H)}}}
+  }else{
+   const t=now/1000,dk=!!s.dark;P.sort((a,b)=>a.z-b.z);
+   for(const f of P){f.y+=f.v*dt;f.x+=(drift*(.25+.75*f.z)+Math.cos(t*f.fr+f.ph)*f.amp)*dt;
+    if(f.y>H+12||f.x<-80||f.x>W+80)Object.assign(f,flake(false));
+    const soft=f.z>.72,sp=sprite(Math.round(f.r*4)/4,soft,dk),S=sp.width/DPR;ctx.globalAlpha=(dk?.62:.82)+.18*f.z;ctx.drawImage(sp,f.x-S/2,f.y-S/2,S,S)}
+   ctx.globalAlpha=1}}
+ return {fit,frame}}
+const WXE=makeWeather($('wx'));addEventListener('resize',()=>WXE.fit());
+// Strength comes from Open-Meteo (millimetres of rain, centimetres of snow an hour); the Rain, Storm and Snow buttons use a middling
+// strength. Wind is Open-Meteo's too, turned with the map so it blows the right way on screen; without it, a light breeze from the left.
+function wxLoop(now){requestAnimationFrame(wxLoop);
+ const drift=WX.wind!=null&&WX.wdir!=null?Math.sin((WX.wdir+180-map.getBearing())*RAD)*Math.min(WX.wind,45)*5:(wxKind==='snow'?40:25);
+ WXE.frame(now,{kind:wxKind,int:wxInt,dark,drift,pitch:map.getPitch(),storm:wxStorm,still:reduce})}
 requestAnimationFrame(wxLoop);
 // Time of day (Settings): see the city at any hour today.
 function bucHour(){const n=bucharestNow();return n.hour+n.minute/60}
