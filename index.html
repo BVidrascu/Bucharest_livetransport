@@ -852,6 +852,18 @@ $('tod').oninput=e=>{tOff=(+e.target.value-bucHour())*3600000;if(Math.abs(tOff)<
 const todNow=()=>{tOff=0;showTod();applyTheme();applySun()};$('todNow').onclick=todNow;$('todHud').onclick=todNow;
 setInterval(()=>{showTod();applyTheme();applySun()},60000);showTod();
 
+// ================= diagnostics: open the site with #debug at the end of the address =================
+// A small panel shows, for each touch, what was under the finger, whether the tap became a click and on what, how smooth the
+// page is running (frames a second, longest freeze) and what is running (weather, windows). Nothing changes without #debug.
+if(location.hash==='#debug'){const box=document.createElement('pre');box.style.cssText='position:fixed;left:6px;right:6px;top:calc(6px + env(safe-area-inset-top));z-index:99;margin:0;padding:8px;border-radius:12px;background:rgba(0,0,0,.78);color:#9f9;font:11px/1.35 ui-monospace,Menlo,monospace;pointer-events:none;white-space:pre-wrap;max-height:45vh;overflow:hidden';document.body.appendChild(box);
+ const log=[],name=e=>{if(!e)return'nothing';let s=e.tagName.toLowerCase();if(e.id)s+='#'+e.id;else if(e.className&&typeof e.className==='string')s+='.'+e.className.trim().split(/\s+/).slice(0,2).join('.');return s},add=t=>{log.unshift(t);log.length=Math.min(log.length,9)};
+ let t0=0,tgt=null,clicked=false,frames=0,fps=0,lastF=performance.now(),worst=0;
+ addEventListener('touchstart',e=>{t0=performance.now();clicked=false;const p=e.touches[0];tgt=document.elementFromPoint(p.clientX,p.clientY);add(`touch  ${name(tgt)}  (${Math.round(p.clientX)},${Math.round(p.clientY)})`)},{capture:true,passive:true});
+ addEventListener('touchend',()=>{const d=Math.round(performance.now()-t0);setTimeout(()=>{if(!clicked)add(`  ✗ no click (touch lasted ${d} ms)`)},700)},{capture:true,passive:true});
+ addEventListener('click',e=>{clicked=true;add(`  ✓ click ${name(e.target)} after ${Math.round(performance.now()-t0)} ms`)},{capture:true});
+ map.on('click',()=>add('  ✓ map click'));
+ (function f(n){frames++;worst=Math.max(worst,n-lastF);lastF=n;requestAnimationFrame(f)})(performance.now());
+ setInterval(()=>{fps=frames;frames=0;box.textContent=`${fps} fps · worst frame ${Math.round(worst)} ms · zoom ${map.getZoom().toFixed(1)} · weather ${wxKind||'none'} · night ${isNight} · dpr ${devicePixelRatio}\n`+log.join('\n');worst=0},1000)}
 // ================= credits: always visible along the bottom edge =================
 function credits(){const seen=new Set(),parts=['Data source: <a href="https://gtfs.tpbi.ro/regional/">TPBI (Transport Public București-Ilfov)</a>'];
  const st=map.getStyle();if(st)for(const id in st.sources){const a=(map.getSource(id)||{}).attribution;if(a&&!seen.has(a)){seen.add(a);parts.push(a)}}
