@@ -302,7 +302,7 @@ function addLayers(){
  map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
   'circle-radius':['interpolate',['exponential',2],['zoom'],12,3,16,22,20,340]}},'b3d');   // headlight pools round vehicles at night
  map.addLayer({id:'v-lab',type:'symbol',source:'veh',minzoom:14.3,layout:{'text-field':['get','s'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':['interpolate',['linear'],['zoom'],14.3,['literal',[0,-1.3]],16,['literal',[0,-2.6]],18,['literal',[0,-5]]]},paint:{'text-color':dark?'#eef2f5':'#11161a','text-halo-color':dark?'#0c1115':'#ffffff','text-halo-width':1.6}});
- BASE=null;tintNow='';applySun();credits();shadowsSoon();
+ BASE=null;tintNow='';bldKey='';applySun();credits();shadowsSoon();
  }
 map.on('load',()=>{addLayers();ready=true;start()});
 // Switching theme swaps the base map; our sources and layers are rebuilt on the new style.
@@ -619,8 +619,8 @@ let isNight=null;
 // Clouds, rain and snow soften it; the sky above the horizon follows the same clock. After dark the light goes soft and even, so the
 // lit windows read as light sources instead of being shaded like paint, and the horizon takes on the city's orange glow.
 function applySun(){if(!map.getLayer('b3d'))return;const s=sunPos(simNow()),a=s.alt,wet=wxKind?1:0,cl=wxMode==='clear'?0:wxMode==='live'?(WX.cloud??0)/100:1,dim=1-.35*Math.max(cl,wet),night=a<-4;let pos,col,int;
- if(a>-2){const f=clamp01(a/25);col=mix('#ffbf8a','#fffaf2',f);int=(.3+.22*f)*dim;pos=[1.5,s.az,Math.max(10,90-Math.max(a,3))]}
- else if(!night){col='#c8b8f0';int=.28;pos=[1.5,s.az,85]}
+ if(a>-2){const f=clamp01(a/25);col=mix('#fff0de','#ffffff',f);int=(.44+.14*f)*(1-.45*(1-dim)/.35);pos=[1.5,s.az,Math.max(10,90-Math.max(a,3))]}
+ else if(!night){col='#ece8f6';int=.28;pos=[1.5,s.az,85]}
  else{col='#ffffff';int=.12;pos=[1.5,200,20]}
  map.setLight({anchor:'map',position:pos,color:col,intensity:int});
  const day=clamp01((a+5)/14),gold=clamp01(1-Math.abs(a-1)/7);let sky=mix('#050913','#6aa6e2',day),hor=mix('#2b2230','#d9e8f5',day);
@@ -629,10 +629,15 @@ function applySun(){if(!map.getLayer('b3d'))return;const s=sunPos(simNow()),a=s.
  // the ground takes the same light as the buildings: warm at golden hour, cool at dusk, greyer under cloud
  let tc='#ffffff',ta=0;if(a>-4&&a<12){const g=clamp01(1-Math.max(0,a)/12);tc=a>=0?mix('#ff9a4d','#ffb070',clamp01(a/12)):'#8a7bc4';ta=(a>=0?.2*g:.16)}
  if(!night&&(cl>.6||wet)){tc=ta?mix(tc,'#98a1aa',.5):'#98a1aa';ta=Math.max(ta,.1+.08*Math.max(cl,wet))}
- tintMap(tc,ta);
+ tintMap(tc,ta);tintBuildings(tc,ta);
  const sh=night||a<1?0:clamp01((a-1)/6)*(1-.7*Math.max(cl>.5?cl:0,wet))*(dark?.5:.32);if(map.getLayer('shadows'))map.setPaintProperty('shadows','raster-opacity',sh);
  const k=Math.round(a*4)+':'+Math.round(s.az*2);if(k!==sunKey){sunKey=k;shadowsSoon()}
  nightLights(night)}
+// The buildings take exactly the same tint as the ground, so the whole city sits in one light: the light itself stays nearly
+// white, and its direction alone makes sunlit walls bright and the far walls grey (a coloured light turned grey walls brown).
+let bldKey='';const BLD={light:['#eceef0','#cfd3d7'],dark:['#252d34','#3a4650']};
+function tintBuildings(col,amt){if(!map.getLayer('b3d'))return;const t=[1,3,5].map(i=>parseInt(col.slice(i,i+2),16)),bc=BLD[dark?'dark':'light'].map(c=>amt>.002?tintVal(c,t,amt):c);
+ const k=bc.join();if(k===bldKey)return;bldKey=k;map.setPaintProperty('b3d','fill-extrusion-color',['interpolate',['linear'],['coalesce',['get','render_height'],8],0,bc[0],60,bc[1]])}
 // ---- base-map tint: every colour in the map style is blended a little toward the light's colour ----
 let BASE=null,tintNow='';const cctx=document.createElement('canvas').getContext('2d');
 function pc(str){cctx.fillStyle='#010203';cctx.fillStyle=str;const v=cctx.fillStyle;if(v==='#010203'&&!/^#0?10?20?3$/i.test(str))return null;
