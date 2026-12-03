@@ -89,7 +89,8 @@ svg{display:block}
 .badge{display:inline-grid;place-items:center;min-width:48px;height:36px;padding:0 9px;border-radius:11px;color:#fff;font:700 21px "Barlow Semi Condensed",system-ui;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
 .card .to{font-weight:650;font-size:17px;line-height:1.2}.card .sub{font-size:13px;color:var(--mute)}
 .card dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:12px 0 0;font-size:14px}.card dt{color:var(--mute)}.card dd{margin:0}
-.card .x{margin-left:auto;width:32px;height:32px;border-radius:50%;background:var(--press);display:grid;place-items:center;flex:none}
+.shd{display:flex;align-items:center;gap:8px;margin:-4px 0 6px}.shd h2{margin:0}
+.card .x,.shd .x{margin-left:auto;width:32px;height:32px;border-radius:50%;background:var(--press);display:grid;place-items:center;flex:none}
 .acts{display:flex;gap:6px;margin-top:12px}
 .act{height:36px;padding:0 14px;border-radius:999px;background:var(--fill);font-size:14px;font-weight:600}
 .act.on{background:var(--ink);color:light-dark(#fff,#11161a)}
@@ -132,7 +133,7 @@ svg{display:block}
  .credits{white-space:nowrap}
 }
 /* touch screens: larger targets where there is room */
-@media(pointer:coarse){.seg button{height:34px}.card .x{width:36px;height:36px}.act{height:40px}.tsec .now{height:32px;padding:0 12px}}
+@media(pointer:coarse){.seg button{height:34px}.card .x,.shd .x{width:36px;height:36px}.act{height:40px}.tsec .now{height:32px;padding:0 12px}}
 @media(prefers-reduced-motion:reduce){.live .dot{animation:none}.sheet{transition:none}}
 </style>
 </head>
@@ -166,6 +167,7 @@ svg{display:block}
 
 <div class="glass sheet" id="linesSheet"><h2 id="linesLbl">Busiest lines right now</h2><div class="grid" id="lines"></div></div>
 <div class="glass sheet" id="setSheet">
+ <div class="shd"><h2>Settings</h2><button class="x" id="setX" aria-label="Close settings"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
  <label class="tog">3D vehicles<input type="checkbox" class="sw" id="models" checked></label>
  <label class="tog">Simulated cars<input type="checkbox" class="sw" id="cars" checked></label>
  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
@@ -559,6 +561,7 @@ function setFocus(id,zoom){focusLine=id;if(sel&&id&&sel.r!==id)select(null);rend
   map.setPaintProperty('v','circle-radius',id?VR_FOCUS:VR);map.setLayoutProperty('v-dir','icon-size',id?VI_FOCUS:VI)}
  if(id&&zoom){const r=RT[id];const pts=r.pts.concat(veh.filter(v=>v.r===id).map(v=>[v.lo,v.la]));if(pts.length){const b=pts.reduce((b,p)=>b.extend(p),new maplibregl.LngLatBounds(pts[0],pts[0]));map.fitBounds(b,{padding:{top:80,bottom:120,left:40,right:80},pitch:45,duration:reduce?0:1600})}}}
 function sheet(id,btn){const s=$(id),open=!s.classList.contains('open');closeSheets();if(open){s.classList.add('open');$(btn).setAttribute('aria-expanded','true');if(id==='linesSheet')$('card').style.display='none'}}
+$('setX').onclick=()=>closeSheets();
 function closeSheets(){['linesSheet','setSheet'].forEach(i=>$(i).classList.remove('open'));['linesBtn','setBtn'].forEach(i=>$(i).setAttribute('aria-expanded','false'))}
 $('linesBtn').onclick=()=>sheet('linesSheet','linesBtn');$('setBtn').onclick=()=>sheet('setSheet','setBtn');
 $('q').addEventListener('focus',()=>{if(!$('linesSheet').classList.contains('open'))sheet('linesSheet','linesBtn')});
@@ -853,7 +856,7 @@ const todNow=()=>{tOff=0;showTod();applyTheme();applySun()};$('todNow').onclick=
 setInterval(()=>{showTod();applyTheme();applySun()},60000);showTod();
 
 // ================= taps on phones =================
-// iPhone Safari sometimes lets a short, still tap end without any click (the #debug panel showed taps of 60-100 ms with no
+// iPhone Safari sometimes lets a short, still tap end without any click (on an iPhone, taps of 60-100 ms ended with no
 // click at all, on the map and on buttons alike). So every such tap is watched: if no click follows within a moment, the page
 // performs it itself, on the map (choosing a vehicle) or on the button under the finger. A late real click is then ignored,
 // so nothing happens twice.
@@ -866,18 +869,6 @@ if(matchMedia('(pointer:coarse)').matches){let st=null,acted=0;
    if(map.getCanvasContainer().contains(el)){const r=map.getCanvas().getBoundingClientRect(),pt=new maplibregl.Point(s.x-r.left,s.y-r.top);map.fire('click',{point:pt,lngLat:map.unproject(pt)})}
    else{const b=el.closest('button,label,a,input,select,[role=button]')||el;if(b.matches('input[type=search],input[type=text],input:not([type])'))b.focus();else b.click()}},300)},{capture:true,passive:true});
  addEventListener('click',e=>{if(acted&&e.isTrusted&&performance.now()-acted<600){acted=0;e.stopPropagation();e.preventDefault()}},{capture:true})}
-// ================= diagnostics: open the site with #debug at the end of the address =================
-// A small panel shows, for each touch, what was under the finger, whether the tap became a click and on what, how smooth the
-// page is running (frames a second, longest freeze) and what is running (weather, windows). Nothing changes without #debug.
-if(location.hash==='#debug'){const box=document.createElement('pre');box.style.cssText='position:fixed;left:6px;right:6px;top:calc(6px + env(safe-area-inset-top));z-index:99;margin:0;padding:8px;border-radius:12px;background:rgba(0,0,0,.78);color:#9f9;font:11px/1.35 ui-monospace,Menlo,monospace;pointer-events:none;white-space:pre-wrap;max-height:45vh;overflow:hidden';document.body.appendChild(box);
- const log=[],name=e=>{if(!e)return'nothing';let s=e.tagName.toLowerCase();if(e.id)s+='#'+e.id;else if(e.className&&typeof e.className==='string')s+='.'+e.className.trim().split(/\s+/).slice(0,2).join('.');return s},add=t=>{log.unshift(t);log.length=Math.min(log.length,9)};
- let t0=0,tgt=null,clicked=false,frames=0,fps=0,lastF=performance.now(),worst=0;
- addEventListener('touchstart',e=>{t0=performance.now();clicked=false;const p=e.touches[0];tgt=document.elementFromPoint(p.clientX,p.clientY);add(`touch  ${name(tgt)}  (${Math.round(p.clientX)},${Math.round(p.clientY)})`)},{capture:true,passive:true});
- addEventListener('touchend',()=>{const d=Math.round(performance.now()-t0);setTimeout(()=>{if(!clicked)add(`  ✗ no click (touch lasted ${d} ms)`)},700)},{capture:true,passive:true});
- addEventListener('click',e=>{clicked=true;add(`  ✓ click ${name(e.target)} after ${Math.round(performance.now()-t0)} ms`)},{capture:true});
- map.on('click',()=>add('  ✓ map click'));
- (function f(n){frames++;worst=Math.max(worst,n-lastF);lastF=n;requestAnimationFrame(f)})(performance.now());
- setInterval(()=>{fps=frames;frames=0;box.textContent=`${fps} fps · worst frame ${Math.round(worst)} ms · zoom ${map.getZoom().toFixed(1)} · weather ${wxKind||'none'} · night ${isNight} · dpr ${devicePixelRatio}\n`+log.join('\n');worst=0},1000)}
 // ================= credits: always visible along the bottom edge =================
 function credits(){const seen=new Set(),parts=['Data source: <a href="https://gtfs.tpbi.ro/regional/">TPBI (Transport Public București-Ilfov)</a>'];
  const st=map.getStyle();if(st)for(const id in st.sources){const a=(map.getSource(id)||{}).attribution;if(a&&!seen.has(a)){seen.add(a);parts.push(a)}}
