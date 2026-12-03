@@ -26,7 +26,7 @@
  --press:light-dark(rgba(17,22,26,.07),rgba(255,255,255,.1));--live:#22a75d;--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%;margin:0;overscroll-behavior:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html,body{height:100%;margin:0;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html{background:light-dark(#f2f3f0,#0e1216);--pagebg:light-dark(#f2f3f0,#0e1216)}
 body{background:transparent;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
 #map{position:fixed;inset:0}
@@ -852,6 +852,20 @@ $('tod').oninput=e=>{tOff=(+e.target.value-bucHour())*3600000;if(Math.abs(tOff)<
 const todNow=()=>{tOff=0;showTod();applyTheme();applySun()};$('todNow').onclick=todNow;$('todHud').onclick=todNow;
 setInterval(()=>{showTod();applyTheme();applySun()},60000);showTod();
 
+// ================= taps on phones =================
+// iPhone Safari sometimes lets a short, still tap end without any click (the #debug panel showed taps of 60-100 ms with no
+// click at all, on the map and on buttons alike). So every such tap is watched: if no click follows within a moment, the page
+// performs it itself, on the map (choosing a vehicle) or on the button under the finger. A late real click is then ignored,
+// so nothing happens twice.
+if(matchMedia('(pointer:coarse)').matches){let st=null,acted=0;
+ addEventListener('touchstart',e=>{const p=e.touches[0];st=e.touches.length===1?{x:p.clientX,y:p.clientY,t:performance.now()}:null},{capture:true,passive:true});
+ addEventListener('touchmove',e=>{const p=e.touches[0];if(st&&p&&Math.hypot(p.clientX-st.x,p.clientY-st.y)>10)st=null},{capture:true,passive:true});
+ addEventListener('touchend',e=>{const s=st;st=null;if(!s||e.touches.length||performance.now()-s.t>600)return;let got=false;const on=()=>{got=true};
+  addEventListener('click',on,{capture:true});
+  setTimeout(()=>{removeEventListener('click',on,{capture:true});if(got)return;const el=document.elementFromPoint(s.x,s.y);if(!el)return;acted=performance.now();
+   if(map.getCanvasContainer().contains(el)){const r=map.getCanvas().getBoundingClientRect(),pt=new maplibregl.Point(s.x-r.left,s.y-r.top);map.fire('click',{point:pt,lngLat:map.unproject(pt)})}
+   else{const b=el.closest('button,label,a,input,select,[role=button]')||el;if(b.matches('input[type=search],input[type=text],input:not([type])'))b.focus();else b.click()}},300)},{capture:true,passive:true});
+ addEventListener('click',e=>{if(acted&&e.isTrusted&&performance.now()-acted<600){acted=0;e.stopPropagation();e.preventDefault()}},{capture:true})}
 // ================= diagnostics: open the site with #debug at the end of the address =================
 // A small panel shows, for each touch, what was under the finger, whether the tap became a click and on what, how smooth the
 // page is running (frames a second, longest freeze) and what is running (weather, windows). Nothing changes without #debug.
