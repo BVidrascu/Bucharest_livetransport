@@ -330,14 +330,14 @@ function addLayers(){
  map.addLayer({id:'v-dir',type:'symbol',source:'veh',filter:['>=',['get','be'],0],minzoom:13,maxzoom:M3D+.3,layout:{'icon-image':['concat','a-',['get','h']],'icon-rotate':['get','be'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-size':VI},paint:{'icon-opacity':op(1,0)}});
  map.addLayer({id:'v',type:'circle',source:'veh',paint:{'circle-color':['case',['boolean',['get','old'],false],dark?'#0c1115':'#ffffff',['boolean',['get','mt'],false],dark?'#0c1115':'#ffffff',['get','c']],'circle-radius':VR,'circle-stroke-width':['interpolate',['linear'],['zoom'],10,['case',['boolean',['get','mt'],false],2,1],15,['case',['boolean',['get','mt'],false],3.5,2]],'circle-stroke-color':['case',['boolean',['get','old'],false],['get','c'],['boolean',['get','mt'],false],['get','c'],dark?'#0c1115':'#ffffff'],'circle-pitch-alignment':'viewport','circle-opacity':op(1,0),'circle-stroke-opacity':op(1,0)}});
  map.addLayer({id:'v-sel',type:'circle',source:'veh',filter:['==',['get','id'],''],paint:{'circle-color':'rgba(0,0,0,0)','circle-radius':['interpolate',['linear'],['zoom'],10,9,15,15,18,40],'circle-stroke-width':2.5,'circle-stroke-color':dark?'#eef2f5':'#11161a','circle-pitch-alignment':'map'}});
- if(!map.getSource('wins'))map.addSource('wins',{type:'geojson',data:{type:'FeatureCollection',features:[]},maxzoom:17});
- map.addLayer({id:'b3d-win',type:'fill-extrusion',source:'wins',minzoom:15,layout:{visibility:'none'},paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-vertical-gradient':false,'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],15,0,15.6,1]}});
+ if(!map.getSource('wins'))map.addSource('wins',{type:'geojson',data:{type:'FeatureCollection',features:[]},maxzoom:18,tolerance:0,buffer:16});
+ map.addLayer({id:'b3d-win',type:'fill-extrusion',source:'wins',minzoom:15.9,layout:{visibility:'none'},paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-vertical-gradient':false,'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],15.9,0,16.4,1]}});
  map.addSource('shadows',{type:'image',url:shUrl||EMPTY_PNG,coordinates:shBox});
  map.addLayer({id:'shadows',type:'raster',source:'shadows',minzoom:14,paint:{'raster-opacity':0,'raster-fade-duration':0,'raster-resampling':'linear'}},'b3d');   // building shadows on the ground (computed below)
  map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
   'circle-radius':['interpolate',['exponential',2],['zoom'],12,3,16,22,20,340]}},'b3d');   // headlight pools round vehicles at night
  map.addLayer({id:'v-lab',type:'symbol',source:'veh',minzoom:14.3,layout:{'text-field':['get','s'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':['interpolate',['linear'],['zoom'],14.3,['literal',[0,-1.3]],16,['literal',[0,-2.6]],18,['literal',[0,-5]]]},paint:{'text-color':dark?'#eef2f5':'#11161a','text-halo-color':dark?'#0c1115':'#ffffff','text-halo-width':1.6}});
- BASE=null;tintNow='';bldKey='';applySun();credits();shadowsSoon();
+ BASE=null;tintNow='';bldKey='';winKey='';applySun();credits();shadowsSoon();
  }
 map.on('load',()=>{addLayers();ready=true;start()});
 if(matchMedia('(pointer:coarse)').matches){let due=true;const R=document.documentElement.style;map.on('moveend',()=>{due=true});setInterval(()=>{due=true},2000);
@@ -747,28 +747,39 @@ function nightLights(on){if(!map.getLayer('b3d')||on===isNight&&map.getLayer('b3
 // (3.2 m) and one bay every 3.4 m along it, so they stay the same size on the building however far you zoom. Which panes are lit
 // is fixed per building (a hash of its position), so the same rooms stay lit as you move: mostly warm home light, some cool
 // office white, a few blue screens. Only lit panes are drawn; they are worked out for the buildings round the view when the map stops.
-let winT=0;function winsSoon(){clearTimeout(winT);winT=setTimeout(winGeo,150)}
-function winGeo(){const src=map.getSource('wins');if(!src)return;const out=[];
- if(isNight&&map.getZoom()>=15&&$('bld').checked){const c=map.getCenter(),b=map.getBounds(),kx=111320*Math.cos(c.lat*RAD),ky=110540,pad=.002,
-   W=b.getWest()-pad,E=b.getEast()+pad,S=b.getSouth()-pad,N=b.getNorth()+pad,seen=new Set(),Z=2**14,MAX=40000;
-  const onTileEdge=(a,q)=>{const ax=(a[0]+180)/360*Z,qx=(q[0]+180)/360*Z,ay=(1-Math.log(Math.tan(Math.PI/4+a[1]*RAD/2))/Math.PI)/2*Z,qy=(1-Math.log(Math.tan(Math.PI/4+q[1]*RAD/2))/Math.PI)/2*Z,
-    near=v=>{const f=v-Math.floor(v);return f<.03||f>.97};return (Math.abs(ax-qx)<1e-7&&near(ax))||(Math.abs(ay-qy)<1e-7&&near(ay))};   // tile cut lines are not walls
-  const hash=(x,y)=>{let h=Math.imul(x|0,73856093)^Math.imul(y|0,19349663);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296};
-  const feats=map.querySourceFeatures('openmaptiles',{sourceLayer:'building'});
-  for(const f of feats){if(out.length>MAX)break;const g=f.geometry;if(!g)continue;const rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(p=>p[0]):[];
-   const h=+(f.properties.render_height??8)||8,h0=+(f.properties.render_min_height??0)||0;if(h-h0<4)continue;
-   for(const r of rings){if(!r||r.length<4)continue;const r0=r[0];if(r0[0]<W||r0[0]>E||r0[1]<S||r0[1]>N)continue;
-    const key=Math.round(r0[0]*1e6)+':'+Math.round(r0[1]*1e6)+':'+r.length;if(seen.has(key))continue;seen.add(key);
-    let area=0;for(let i=0;i<r.length-1;i++)area+=r[i][0]*r[i+1][1]-r[i+1][0]*r[i][1];const sgn=area>0?1:-1;   // which side of each wall is outside
-    const floors=Math.max(1,Math.floor((h-h0-.6)/3.2));
-    for(let i=0;i<r.length-1;i++){const a=r[i],q=r[i+1];if(onTileEdge(a,q))continue;const dx=(q[0]-a[0])*kx,dy=(q[1]-a[1])*ky,L=Math.hypot(dx,dy),n=Math.floor(L/3.4);if(n<1)continue;
-     const ux=dx/L,uy=dy/L,nx=uy*sgn,ny=-ux*sgn,gap=(L-n*3.4)/2;   // outward normal
-     const P=(t,o)=>[a[0]+(ux*t+nx*o)/kx,a[1]+(uy*t+ny*o)/ky];
-     for(let k=0;k<n;k++){const t0=gap+k*3.4+1,t1=t0+1.4,m=P(t0+.7,0),gx=Math.round(m[0]*kx*2),gy=Math.round(m[1]*ky*2),   // the pane's own place, to half a metre
-       lit=.1+.32*hash(Math.round(m[0]*kx/60),Math.round(m[1]*ky/60));   // how lit a block is varies by neighbourhood patch
-      for(let fl=0;fl<floors;fl++){const r1=hash(gx+fl*7919,gy-fl*104729);if(r1>lit)continue;   // the same panes stay lit whatever the zoom or tile
-       const r2=hash(gy+fl,gx-fl*31),col=r2<.66?[255,201,120]:r2<.9?[238,242,255]:[140,180,255],br=.72+.28*hash(gx*3+fl,gy*5),bs=h0+fl*3.2+.95;
-       out.push({type:'Feature',properties:{b:bs,t:bs+1.55,c:`rgb(${col.map(v=>Math.round(v*br)).join(',')})`},geometry:{type:'Polygon',coordinates:[[P(t0,-.06),P(t1,-.06),P(t1,.1),P(t0,.1),P(t0,-.06)]]}})}}}}}}
+// Panes are worked out once per map tile (each tile's buildings, each wall from the tile its middle lies in) and kept, so moving
+// or zooming only gathers the tiles in view: no repeated work that would keep the phone busy and ignoring taps.
+let winT=0,winKey='';const WINC=new Map();function winsSoon(){clearTimeout(winT);winT=setTimeout(winGeo,map.isMoving()?400:200)}
+const wHash=(x,y)=>{let h=Math.imul(x|0,73856093)^Math.imul(y|0,19349663);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296};
+function tileWins(feats,t){const out=[],KX=79400,KY=110540,n2=2**t.z,seen=new Set();
+ const inTile=(a,q)=>{const X=((a[0]+q[0])/2+180)/360*n2-t.x,my=(a[1]+q[1])/2*RAD,Y=(1-Math.log(Math.tan(Math.PI/4+my/2))/Math.PI)/2*n2-t.y;return X>=0&&X<1&&Y>=0&&Y<1};
+ for(const f of feats){const pr=f.properties||{},h=+(pr.render_height??8)||8,h0=+(pr.render_min_height??0)||0;if(h-h0<4)continue;
+  const g=f.geometry;if(!g)continue;const rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(p=>p[0]):[];
+  for(const r of rings){if(!r||r.length<4)continue;const key=r[0][0]+':'+r[0][1]+':'+r.length;if(seen.has(key))continue;seen.add(key);
+   let area=0;for(let i=0;i<r.length-1;i++)area+=r[i][0]*r[i+1][1]-r[i+1][0]*r[i][1];const sgn=area>0?1:-1;   // which side of each wall is outside
+   const floors=Math.max(1,Math.floor((h-h0-.6)/3.2));
+   for(let i=0;i<r.length-1;i++){const a=r[i],q=r[i+1];if(!inTile(a,q))continue;const dx=(q[0]-a[0])*KX,dy=(q[1]-a[1])*KY,L=Math.hypot(dx,dy),n=Math.floor(L/3.4);if(n<1)continue;
+    const ux=dx/L,uy=dy/L,nx=uy*sgn,ny=-ux*sgn,gap=(L-n*3.4)/2,P=(t0,o)=>[a[0]+(ux*t0+nx*o)/KX,a[1]+(uy*t0+ny*o)/KY];
+    for(let k=0;k<n;k++){const t0=gap+k*3.4+1,t1=t0+1.4,m=P(t0+.7,0),gx=Math.round(m[0]*KX*2),gy=Math.round(m[1]*KY*2),   // the pane's own place, to half a metre
+      lit=.1+.32*wHash(Math.round(m[0]*KX/60),Math.round(m[1]*KY/60));   // how lit a block is varies by neighbourhood patch
+     for(let fl=0;fl<floors;fl++){const r1=wHash(gx+fl*7919,gy-fl*104729);if(r1>lit)continue;   // the same panes stay lit whatever the zoom
+      const r2=wHash(gy+fl,gx-fl*31),col=r2<.66?[255,201,120]:r2<.9?[238,242,255]:[140,180,255],br=.72+.28*wHash(gx*3+fl,gy*5),bs=h0+fl*3.2+.95;
+      out.push({type:'Feature',properties:{b:bs,t:bs+1.55,c:`rgb(${col.map(v=>Math.round(v*br)).join(',')})`},geometry:{type:'Polygon',coordinates:[[P(t0,-.1),P(t1,-.1),P(t1,.22),P(t0,.22),P(t0,-.1)]]}})}}}}}
+ return out}
+function winGeo(){const src=map.getSource('wins');if(!src)return;
+ const on=isNight&&map.getZoom()>=15.9&&$('bld').checked,sc=on&&map.style&&map.style.sourceCaches&&map.style.sourceCaches.openmaptiles;
+ if(!on||!sc){if(winKey!==''){winKey='';src.setData({type:'FeatureCollection',features:[]})}return}
+ // only the part of the city you are looking at, and no further than about 900 m from the centre of the view, so a phone
+ // never has to draw tens of thousands of panes at once
+ const SZ=(map.getSource('openmaptiles')||{}).maxzoom||14,b=map.getBounds(),c=map.getCenter(),dLo=900/79400,dLa=900/110540,
+  W=Math.max(b.getWest()-.001,c.lng-dLo),E=Math.min(b.getEast()+.001,c.lng+dLo),S=Math.max(b.getSouth()-.001,c.lat-dLa),N=Math.min(b.getNorth()+.001,c.lat+dLa),keys=[];
+ const lon=(x,z)=>x/2**z*360-180,lat=(y,z)=>{const n=Math.PI-2*Math.PI*y/2**z;return 180/Math.PI*Math.atan(Math.sinh(n))};
+ const tiles=new Map();for(const id of sc.getRenderableIds()){const tile=sc.getTileByID(id),c=tile&&tile.tileID.canonical;if(!c||c.z!==SZ)continue;   // detailed tiles only
+  const k=c.z+'/'+c.x+'/'+c.y;if(tiles.has(k))continue;if(lon(c.x+1,c.z)<W||lon(c.x,c.z)>E||lat(c.y,c.z)<S||lat(c.y+1,c.z)>N)continue;tiles.set(k,tile)}
+ for(const [k,tile] of tiles){if(!WINC.has(k)){const fi=tile.latestFeatureIndex;if(!fi||!fi.rawTileData)continue;/* not loaded yet: next time */const res=[];try{tile.querySourceFeatures(res,{sourceLayer:'building'})}catch(e){}WINC.set(k,tileWins(res,tile.tileID.canonical))}keys.push(k)}
+ if(WINC.size>160)for(const k of [...WINC.keys()].slice(0,WINC.size-120))if(!tiles.has(k))WINC.delete(k);
+ const key=keys.sort().join('|')+[W,E,S,N].map(v=>v.toFixed(4)).join();if(key===winKey)return;winKey=key;
+ const out=[];for(const k of keys)for(const f of WINC.get(k)){const p=f.geometry.coordinates[0][0];if(p[0]>W&&p[0]<E&&p[1]>S&&p[1]<N)out.push(f)}
  src.setData({type:'FeatureCollection',features:out})}
 map.on('moveend',winsSoon);map.on('sourcedata',e=>{if(isNight&&e.sourceId==='openmaptiles'&&e.isSourceLoaded&&e.tile)winsSoon()});$('bld').addEventListener('change',winsSoon);
 // Live weather for Bucharest from Open-Meteo (free, no key), every 10 minutes; rain and snow are drawn over the map.
