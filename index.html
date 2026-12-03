@@ -70,8 +70,10 @@ svg{display:block}
 .focus{display:none;align-items:center;gap:6px;height:40px;padding:0 6px 0 4px;border-radius:999px}
 .focus.show{display:flex}
 /* sheets */
-.sheet{left:50%;bottom:calc(82px + var(--safe-b));transform:translateX(-50%) translateY(8px);width:min(440px,calc(100vw - 24px - var(--safe-l) - var(--safe-r)));max-height:calc(100vh - 110px - var(--safe-b) - var(--safe-t));max-height:calc(100dvh - 110px - var(--safe-b) - var(--safe-t));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border-radius:26px;padding:16px;opacity:0;pointer-events:none;transition:opacity .2s,transform .25s}
-.sheet.open{opacity:1;pointer-events:auto;transform:translateX(-50%)}
+.sheet{left:50%;bottom:calc(82px + var(--safe-b));transform:translateX(-50%) translateY(8px);width:min(440px,calc(100vw - 24px - var(--safe-l) - var(--safe-r)));max-height:calc(100vh - 110px - var(--safe-b) - var(--safe-t));max-height:calc(100dvh - 110px - var(--safe-b) - var(--safe-t));overflow:hidden;overscroll-behavior:contain;border-radius:26px;padding:16px;opacity:0;pointer-events:none;visibility:hidden;transition:opacity .2s,transform .25s,visibility 0s .25s}
+.sheet.open{opacity:1;pointer-events:auto;visibility:visible;overflow-y:auto;transform:translateX(-50%);transition:opacity .2s,transform .25s,visibility 0s}
+/* A closed panel is hidden outright (visibility), and only an open one may scroll: on iPhone a scrollable panel kept catching
+   taps even while invisible, so taps on the controls and the vehicles beneath it were lost. */
 .sheet h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 10px}
 .grid{display:flex;flex-wrap:wrap;gap:6px;max-height:40vh;overflow:auto}
 .ln{display:inline-flex;align-items:center;gap:5px;min-width:46px;height:34px;padding:0 9px;border-radius:10px;color:#fff;font:700 15px "Barlow Semi Condensed",system-ui;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
@@ -519,11 +521,14 @@ const byId=id=>veh.find(v=>v.id===id);
 const nameOf=r=>(r.mode==='tram'?'Tram ':r.mode==='trolley'?'Trolleybus ':r.mode==='metro'?'Metro ':r.mode==='reg'?'Ilfov bus ':r.mode==='night'?'Night bus ':'Bus ')+r.short;
 const headOf=v=>{const r=RT[v.r];if(!r)return '';return (v.d===1?r.h1:r.h0)||r.h0||r.h1||''};
 let selF=null;function select(v){sel=v;const c=$('card');if(ready&&selF!==(v?v.id:'')){selF=v?v.id:'';map.setFilter('v-sel',['==',['get','id'],selF])}   // the ring only changes when the selection does
- if(!v){c.style.display='none';follow=null;return}
+ if(!v){c.style.display='none';c.dataset.k='';follow=null;return}
  const shown=smooth()&&!v.metro&&v.pstop!=null,stp=shown?v.pstop:v.stop,sst=shown?v.pst:v.st;   // in smooth mode, the stop for the moment on screen
  const r=RT[v.r];const col=r?'#'+r.color:'#1D71B8';const age=(Date.now()/1000-snapTs)+v.age;
+ const dl=`${stp?`<dt>${sst===1?(v.metro?'At station':'At stop'):(v.metro?'Next station':'Next stop')}</dt><dd>${esc(stp)}</dd>`:''}${v.metro?'':`<dt>Updated</dt><dd>${ago(Math.max(0,age))} ago</dd>`}${v.label?`<dt>Vehicle</dt><dd>${esc(v.label)}</dd>`:''}`;
+ // the once-a-second refresh only rewrites the changing lines; the buttons stay in place, so a tap on them is never lost
+ const ck=v.id+'|'+(follow===v.id)+'|'+headOf(v);if(c.dataset.k===ck&&c.style.display==='block'){const d=c.querySelector('dl');if(d&&d.innerHTML!==dl)d.innerHTML=dl;return}c.dataset.k=ck;
  c.innerHTML=`<div class="hd"><span class="badge" style="background:${col}">${esc(r?r.short:'?')}</span><div><div class="to">${esc(headOf(v)||'—')}</div><div class="sub">${esc(r?nameOf(r):'')}</div></div><button class="x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
- <dl>${stp?`<dt>${sst===1?(v.metro?'At station':'At stop'):(v.metro?'Next station':'Next stop')}</dt><dd>${esc(stp)}</dd>`:''}${v.metro?'':`<dt>Updated</dt><dd>${ago(Math.max(0,age))} ago</dd>`}${v.label?`<dt>Vehicle</dt><dd>${esc(v.label)}</dd>`:''}</dl>${v.metro?'<p class="sub" style="margin:10px 0 0">Position from the timetable. Metrorex publishes no live train data, so delays won’t show.</p>':''}
+ <dl>${dl}</dl>${v.metro?'<p class="sub" style="margin:10px 0 0">Position from the timetable. Metrorex publishes no live train data, so delays won’t show.</p>':''}
  <div class="acts"><button class="act${follow===v.id?' on':''}" id="fol">${follow===v.id?'Following':'Follow'}</button><button class="act" id="only">Only line ${esc(r?r.short:'')}</button></div>`;
  c.style.display='block';c.querySelector('.x').onclick=()=>select(null);$('only').onclick=()=>setFocus(v.r,true);
  $('fol').onclick=()=>{if(follow===v.id){follow=null;select(v);return}follow=null;map.flyTo({center:smooth()&&v.px!=null?[v.px,v.py]:[v.lo,v.la],zoom:18.3,pitch:66,bearing:(smooth()?v.ph:head[v.id])??map.getBearing(),duration:reduce?0:2400});map.once('moveend',()=>{follow=v.id;select(byId(v.id))});}}
