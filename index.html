@@ -271,7 +271,7 @@ function addLayers(){
  map.addLayer({id:'b3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:12,paint:{
   'fill-extrusion-color':dark?['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#252d34',60,'#3a4650']:['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#eceef0',60,'#cfd3d7'],
   'fill-extrusion-height':['interpolate',['linear'],['zoom'],12,0,13,['coalesce',['get','render_height'],8]],
-  'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':SAT?(dark?.8:.78):dark?.92:.9}},firstSym);
+  'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':SAT?(dark?.8:.78):1}},firstSym);
  // dark roof caps over the window-patterned roofs, so windows only show on walls
  const H0=['coalesce',['get','render_height'],8];
  map.addLayer({id:'b3d-roof',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,layout:{visibility:'none'},paint:{'fill-extrusion-color':'#15181d',
@@ -297,8 +297,8 @@ function addLayers(){
  map.addLayer({id:'v-dir',type:'symbol',source:'veh',filter:['>=',['get','be'],0],minzoom:13,maxzoom:M3D+.3,layout:{'icon-image':['concat','a-',['get','h']],'icon-rotate':['get','be'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-size':['interpolate',['linear'],['zoom'],13,1,16,1.5]},paint:{'icon-opacity':op(1,0)}});
  map.addLayer({id:'v',type:'circle',source:'veh',paint:{'circle-color':['case',['boolean',['get','old'],false],dark?'#0c1115':'#ffffff',['boolean',['get','mt'],false],dark?'#0c1115':'#ffffff',['get','c']],'circle-radius':['interpolate',['linear'],['zoom'],10,2.5,13,4.5,16,8],'circle-stroke-width':['interpolate',['linear'],['zoom'],10,['case',['boolean',['get','mt'],false],2,1],15,['case',['boolean',['get','mt'],false],3.5,2]],'circle-stroke-color':['case',['boolean',['get','old'],false],['get','c'],['boolean',['get','mt'],false],['get','c'],dark?'#0c1115':'#ffffff'],'circle-pitch-alignment':'viewport','circle-opacity':op(1,0),'circle-stroke-opacity':op(1,0)}});
  map.addLayer({id:'v-sel',type:'circle',source:'veh',filter:['==',['get','id'],''],paint:{'circle-color':'rgba(0,0,0,0)','circle-radius':['interpolate',['linear'],['zoom'],10,9,15,15,18,40],'circle-stroke-width':2.5,'circle-stroke-color':dark?'#eef2f5':'#11161a','circle-pitch-alignment':'map'}});
- map.addSource('shadows',{type:'geojson',data:{type:'FeatureCollection',features:[]},tolerance:.2});
- map.addLayer({id:'shadows',type:'fill',source:'shadows',minzoom:14,paint:{'fill-color':'#1b2433','fill-opacity':0,'fill-antialias':true}},'b3d');   // building shadows on the ground (computed below)
+ map.addSource('shadows',{type:'image',url:shUrl||EMPTY_PNG,coordinates:shBox});
+ map.addLayer({id:'shadows',type:'raster',source:'shadows',minzoom:14,paint:{'raster-opacity':0,'raster-fade-duration':0,'raster-resampling':'linear'}},'b3d');   // building shadows on the ground (computed below)
  map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
   'circle-radius':['interpolate',['exponential',2],['zoom'],12,3,16,22,20,340]}},'b3d');   // headlight pools round vehicles at night
  map.addLayer({id:'v-lab',type:'symbol',source:'veh',minzoom:14.3,layout:{'text-field':['get','s'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':['interpolate',['linear'],['zoom'],14.3,['literal',[0,-1.3]],16,['literal',[0,-2.6]],18,['literal',[0,-5]]]},paint:{'text-color':dark?'#eef2f5':'#11161a','text-halo-color':dark?'#0c1115':'#ffffff','text-halo-width':1.6}});
@@ -620,7 +620,7 @@ function applySun(){if(!map.getLayer('b3d'))return;const s=sunPos(simNow()),a=s.
  let tc='#ffffff',ta=0;if(a>-4&&a<12){const g=clamp01(1-Math.max(0,a)/12);tc=a>=0?mix('#ff9a4d','#ffb070',clamp01(a/12)):'#8a7bc4';ta=(a>=0?.2*g:.16)}
  if(!night&&(cl>.6||wet)){tc=ta?mix(tc,'#98a1aa',.5):'#98a1aa';ta=Math.max(ta,.1+.08*Math.max(cl,wet))}
  tintMap(tc,ta);
- const sh=night||a<1?0:clamp01((a-1)/6)*(1-.7*Math.max(cl>.5?cl:0,wet))*(dark?.42:.26);if(map.getLayer('shadows'))map.setPaintProperty('shadows','fill-opacity',sh);
+ const sh=night||a<1?0:clamp01((a-1)/6)*(1-.7*Math.max(cl>.5?cl:0,wet))*(dark?.5:.32);if(map.getLayer('shadows'))map.setPaintProperty('shadows','raster-opacity',sh);
  const k=Math.round(a*4)+':'+Math.round(s.az*2);if(k!==sunKey){sunKey=k;shadowsSoon()}
  nightLights(night)}
 // ---- base-map tint: every colour in the map style is blended a little toward the light's colour ----
@@ -634,24 +634,37 @@ function tintMap(col,amt){const key=col+amt.toFixed(3);if(key===tintNow)return;t
   if(!pr||OURS.has(l.id)||!l.paint||l.paint[pr]==null)continue;BASE.push([l.id,pr,l.paint[pr]])}}
  const t=[1,3,5].map(i=>parseInt(col.slice(i,i+2),16));for(const [id,pr,v] of BASE)try{map.setPaintProperty(id,pr,amt>.002?tintVal(v,t,amt):v)}catch(e){}}
 const OURS=new Set(['b3d','b3d-roof','n-spill','n-street','shadows','routes','r-net','r-metro','r-focus','v-glow','v','v-sel','v-dir','v-lab','sat']);
-// ---- shadows: each building's footprint is pushed away from the sun by height ÷ tan(sun altitude); the shadow is the outline
-// that covers the footprint at its base and at its roof (a convex hull), drawn on the ground under the 3D buildings ----
-let sunKey='',shT=0;
+// ---- shadows: each building's footprint is pushed away from the sun by height ÷ tan(sun altitude). Its exact shadow is the
+// footprint at its base, the footprint at its roof, and every wall swept between the two. All shadows are painted in one colour
+// onto one image laid on the ground under the 3D buildings, so overlapping shadows don't darken each other, and the edges are
+// softened slightly. The image covers up to 2 km round the centre of the view and is redrawn when the map stops moving
+// or the sun moves (as a PNG laid on the map, which keeps the transparent parts transparent).
+let sunKey='',shT=0,shSeq=0,shUrl=null,shBox=[[26.09,44.44],[26.11,44.44],[26.11,44.43],[26.09,44.43]];
+const EMPTY_PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const SHC=document.createElement('canvas');SHC.width=SHC.height=2048;const shx=SHC.getContext('2d');
 function shadowsSoon(){clearTimeout(shT);shT=setTimeout(shadowGeo,120)}
-function hull(P){P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),lo=[],up=[];
- for(const p of P){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
- for(let i=P.length-1;i>=0;i--){const p=P[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
- up.pop();lo.pop();const h=lo.concat(up);h.push(h[0]);return h}
-function shadowGeo(){const src=map.getSource('shadows');if(!src)return;const s=sunPos(simNow()),z=map.getZoom();
- if(s.alt<1||z<14||!$('bld').checked||!map.getLayer('b3d')){src.setData({type:'FeatureCollection',features:[]});return}
- const L=1/Math.tan(Math.max(s.alt,2)*RAD),d=(s.az+180)*RAD,lat0=map.getCenter().lat,ex=Math.sin(d)/(111320*Math.cos(lat0*RAD)),ny=Math.cos(d)/111320;
- const b=map.getBounds(),pad=.004,W=b.getWest()-pad,E=b.getEast()+pad,S=b.getSouth()-pad,N=b.getNorth()+pad,out=[];
- for(const f of map.querySourceFeatures('openmaptiles',{sourceLayer:'building'})){const g=f.geometry;if(!g)continue;
-  const rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(p=>p[0]):[];
-  const h=+(f.properties.render_height??8)||8,h0=+(f.properties.render_min_height??0)||0,l1=Math.min(h*L,700),l0=Math.min(h0*L,700);
-  for(const r of rings){if(!r||r.length<3)continue;const c=r[0];if(c[0]<W||c[0]>E||c[1]<S||c[1]>N)continue;const P=[];
-   for(const [x,y] of r){P.push([x+ex*l0,y+ny*l0],[x+ex*l1,y+ny*l1])}out.push({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[hull(P)]}})}}
- src.setData({type:'FeatureCollection',features:out})}
+const mX=lo=>(lo+180)/360,mY=la=>(1-Math.log(Math.tan(Math.PI/4+la*RAD/2))/Math.PI)/2;
+function shadowGeo(){const src=map.getSource('shadows');if(!src||!src.updateImage)return;const seq=++shSeq;const s=sunPos(simNow()),z=map.getZoom();
+ shx.clearRect(0,0,SHC.width,SHC.height);
+ if(!(s.alt<1||z<14||!$('bld').checked||!map.getLayer('b3d'))){
+  const c=map.getCenter(),bb=map.getBounds(),R=2000,dLa=R/111320,dLo=R/(111320*Math.cos(c.lat*RAD));
+  const W=Math.max(bb.getWest(),c.lng-dLo),E=Math.min(bb.getEast(),c.lng+dLo),S=Math.max(bb.getSouth(),c.lat-dLa),N=Math.min(bb.getNorth(),c.lat+dLa);
+  const wm=(E-W)*111320*Math.cos(c.lat*RAD),hm=(N-S)*111320,CW=2048,CH=Math.max(256,Math.min(2048,Math.round(2048*hm/Math.max(1,wm))));
+  if(SHC.height!==CH){SHC.height=CH}
+  const x0=mX(W),kx=CW/(mX(E)-x0),y0=mY(N),ky=CH/(mY(S)-y0),P=(lo,la)=>[(mX(lo)-x0)*kx,(mY(la)-y0)*ky];
+  const L=1/Math.tan(Math.max(s.alt,2)*RAD),d=(s.az+180)*RAD,ex=Math.sin(d)/(111320*Math.cos(c.lat*RAD)),ny=Math.cos(d)/111320,pad=.003;
+  shx.fillStyle='#1b2433';shx.filter=`blur(${Math.max(.6,Math.min(2.5,1.2/(wm/CW))).toFixed(2)}px)`;shx.beginPath();
+  const poly=pts=>{let a=0;for(let i=0;i<pts.length;i++){const p=pts[i],q=pts[(i+1)%pts.length];a+=p[0]*q[1]-q[0]*p[1]}
+   if(a<0)pts.reverse();shx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)shx.lineTo(pts[i][0],pts[i][1]);shx.closePath()};
+  for(const f of map.querySourceFeatures('openmaptiles',{sourceLayer:'building'})){const g=f.geometry;if(!g)continue;
+   const rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(p=>p[0]):[];
+   const h=+(f.properties.render_height??8)||8,h0=+(f.properties.render_min_height??0)||0,l1=Math.min(h*L,700),l0=Math.min(h0*L,700);
+   for(const r of rings){if(!r||r.length<3)continue;const c0=r[0];if(c0[0]<W-pad||c0[0]>E+pad||c0[1]<S-pad||c0[1]>N+pad)continue;
+    const A=r.map(([x,y])=>P(x+ex*l0,y+ny*l0)),B=r.map(([x,y])=>P(x+ex*l1,y+ny*l1));
+    poly(A.slice());poly(B.slice());for(let i=0;i<A.length-1;i++)poly([A[i],A[i+1],B[i+1],B[i]])}}   // base, roof, and each wall swept between them
+  shx.fill('nonzero');shx.filter='none';shBox=[[W,N],[E,N],[E,S],[W,S]]}
+ const box=shBox;SHC.toBlob(bl=>{if(seq!==shSeq||!bl)return;const s2=map.getSource('shadows');if(!s2)return;const u=URL.createObjectURL(bl),old=shUrl;shUrl=u;
+  s2.updateImage({url:u,coordinates:box});if(old)setTimeout(()=>URL.revokeObjectURL(old),4000)},'image/png')}
 map.on('moveend',shadowsSoon);
 map.on('sourcedata',e=>{if(e.sourceId==='openmaptiles'&&e.isSourceLoaded&&e.tile)shadowsSoon()});
 $('bld').addEventListener('change',shadowsSoon);
@@ -674,7 +687,7 @@ function nightLights(on){if(!map.getLayer('b3d')||on===isNight&&map.getLayer('b3
   const V=['to-string',['%',['round',['*',['coalesce',['get','render_height'],8],13]],4]],img=z=>['concat','w',V,'-'+z];
   map.setPaintProperty('b3d','fill-extrusion-pattern',['step',['zoom'],img(14),15,img(15),16,img(16),17,img(17),18,img(18),19,img(19)]);
   map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',false);map.setPaintProperty('b3d','fill-extrusion-opacity',1)}
- else{map.setPaintProperty('b3d','fill-extrusion-pattern',undefined);map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',true);map.setPaintProperty('b3d','fill-extrusion-opacity',SAT?(dark?.8:.78):dark?.92:.9)}}
+ else{map.setPaintProperty('b3d','fill-extrusion-pattern',undefined);map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',true);map.setPaintProperty('b3d','fill-extrusion-opacity',SAT?(dark?.8:.78):1)}}
 // Live weather for Bucharest from Open-Meteo (free, no key), every 10 minutes; rain and snow are drawn over the map.
 const WMO={0:'clear',1:'mostly clear',2:'partly cloudy',3:'overcast',45:'fog',48:'fog',51:'light drizzle',53:'drizzle',55:'heavy drizzle',56:'freezing drizzle',57:'freezing drizzle',61:'light rain',63:'rain',65:'heavy rain',66:'freezing rain',67:'freezing rain',71:'light snow',73:'snow',75:'heavy snow',77:'snow grains',80:'rain showers',81:'rain showers',82:'heavy showers',85:'snow showers',86:'snow showers',95:'thunderstorm',96:'thunderstorm',99:'thunderstorm'};
 async function getWeather(){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=44.43&longitude=26.10&current=temperature_2m,precipitation,rain,showers,snowfall,cloud_cover,weather_code,wind_speed_10m,wind_direction_10m&timezone=Europe%2FBucharest');
