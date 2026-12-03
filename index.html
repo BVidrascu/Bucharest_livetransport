@@ -153,7 +153,6 @@ svg{display:block}
  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
  <label class="tog">Route lines<input type="checkbox" class="sw" id="rts" checked></label>
  <label class="tog">Hide positions older than 10 min<input type="checkbox" class="sw" id="stale" checked></label>
- <div class="tsec"><label class="tog">Elevation<input type="checkbox" class="sw" id="terr" checked></label></div>
  <div class="tsec"><div class="row"><span>Time of day</span><output id="todOut">now</output></div>
   <div style="display:flex;gap:10px;align-items:center"><input type="range" id="tod" min="0" max="23.75" step="0.25" aria-label="Time of day shown on the map"><button class="now" id="todNow">Now</button></div>
   <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>
@@ -298,7 +297,6 @@ function addLayers(){
  map.addLayer({id:'v-dir',type:'symbol',source:'veh',filter:['>=',['get','be'],0],minzoom:13,maxzoom:M3D+.3,layout:{'icon-image':['concat','a-',['get','h']],'icon-rotate':['get','be'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-size':['interpolate',['linear'],['zoom'],13,1,16,1.5]},paint:{'icon-opacity':op(1,0)}});
  map.addLayer({id:'v',type:'circle',source:'veh',paint:{'circle-color':['case',['boolean',['get','old'],false],dark?'#0c1115':'#ffffff',['boolean',['get','mt'],false],dark?'#0c1115':'#ffffff',['get','c']],'circle-radius':['interpolate',['linear'],['zoom'],10,2.5,13,4.5,16,8],'circle-stroke-width':['interpolate',['linear'],['zoom'],10,['case',['boolean',['get','mt'],false],2,1],15,['case',['boolean',['get','mt'],false],3.5,2]],'circle-stroke-color':['case',['boolean',['get','old'],false],['get','c'],['boolean',['get','mt'],false],['get','c'],dark?'#0c1115':'#ffffff'],'circle-pitch-alignment':'viewport','circle-opacity':op(1,0),'circle-stroke-opacity':op(1,0)}});
  map.addLayer({id:'v-sel',type:'circle',source:'veh',filter:['==',['get','id'],''],paint:{'circle-color':'rgba(0,0,0,0)','circle-radius':['interpolate',['linear'],['zoom'],10,9,15,15,18,40],'circle-stroke-width':2.5,'circle-stroke-color':dark?'#eef2f5':'#11161a','circle-pitch-alignment':'map'}});
- addTerrain(layers);
  map.addSource('shadows',{type:'image',url:shUrl||EMPTY_PNG,coordinates:shBox});
  map.addLayer({id:'shadows',type:'raster',source:'shadows',minzoom:14,paint:{'raster-opacity':0,'raster-fade-duration':0,'raster-resampling':'linear'}},'b3d');   // building shadows on the ground (computed below)
  map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
@@ -307,23 +305,6 @@ function addLayers(){
  BASE=null;tintNow='';applySun();credits();shadowsSoon();
  }
 map.on('load',()=>{addLayers();ready=true;start()});
-// ---- elevation: Mapterhorn terrain tiles (Copernicus 30 m elevation model for Romania), free and open, no key.
-// The ground is raised to its real height (the Dâmbovița and Colentina valleys, the Cotroceni and Mitropoliei hills), and a hillshade
-// lit from the real sun shows the relief from above. Shown at true height; Settings can turn it off.
-const DEM={type:'raster-dem',tiles:['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'],tileSize:512,maxzoom:12,encoding:'terrarium'};
-try{if(localStorage.getItem('terrain')==='off')$('terr').checked=false}catch(e){}
-function addTerrain(layers){
- map.addSource('dem',{...DEM,attribution:'Elevation: <a href="https://mapterhorn.com/attribution">© Mapterhorn</a> (Copernicus DEM)'});
- map.addSource('dem-hs',{...DEM});   // the hillshade reads its own copy, as MapLibre recommends
- const below=(layers.find(l=>l.type==='line'&&l['source-layer']==='transportation')||layers.find(l=>l.type==='symbol')||{}).id;
- map.addLayer({id:'hill',type:'hillshade',source:'dem-hs',maxzoom:17.5,layout:{visibility:SAT?'none':'visible'},paint:{'hillshade-illumination-anchor':'map',
-  'hillshade-shadow-color':dark?'#000000':'#3e4a57','hillshade-highlight-color':dark?'#4a5866':'#ffffff','hillshade-accent-color':dark?'#000000':'#4a5866',
-  'hillshade-exaggeration':['interpolate',['linear'],['zoom'],10,dark?.55:.45,14,dark?.4:.32,17,dark?.2:.16]}},below);
- applyTerrain()}
-function applyTerrain(){if(!map.getSource('dem'))return;const on=$('terr').checked;
- map.setTerrain(on?{source:'dem',exaggeration:1}:null);if(map.getLayer('hill'))map.setLayoutProperty('hill','visibility',on&&!SAT?'visible':'none');
- shadowsSoon()}
-$('terr').onchange=()=>{try{localStorage.setItem('terrain',$('terr').checked?'on':'off')}catch(e){}applyTerrain()};
 // Switching theme swaps the base map; our sources and layers are rebuilt on the new style.
 function applyTheme(){setRootTheme();const d=wantDark();drawThemeIcon();if(d===dark)return;dark=d;GLASS=dark?'#0b1216':'#22303a';for(const k in PARTS)delete PARTS[k];
  if(!ready)return;ready=false;map.setStyle(styleUrl(),{diff:false});
@@ -649,8 +630,6 @@ function applySun(){if(!map.getLayer('b3d'))return;const s=sunPos(simNow()),a=s.
  let tc='#ffffff',ta=0;if(a>-4&&a<12){const g=clamp01(1-Math.max(0,a)/12);tc=a>=0?mix('#ff9a4d','#ffb070',clamp01(a/12)):'#8a7bc4';ta=(a>=0?.2*g:.16)}
  if(!night&&(cl>.6||wet)){tc=ta?mix(tc,'#98a1aa',.5):'#98a1aa';ta=Math.max(ta,.1+.08*Math.max(cl,wet))}
  tintMap(tc,ta);
- if(map.getLayer('hill')){map.setPaintProperty('hill','hillshade-illumination-direction',night?315:Math.round(s.az)%360);
-  map.setPaintProperty('hill','hillshade-shadow-color',dark||night?'#000000':mix('#3e4a57','#6b7480',Math.max(cl>.5?cl:0,wet)*.6))}
  const sh=night||a<1?0:clamp01((a-1)/6)*(1-.7*Math.max(cl>.5?cl:0,wet))*(dark?.5:.32);if(map.getLayer('shadows'))map.setPaintProperty('shadows','raster-opacity',sh);
  const k=Math.round(a*4)+':'+Math.round(s.az*2);if(k!==sunKey){sunKey=k;shadowsSoon()}
  nightLights(night)}
@@ -664,7 +643,7 @@ function tintMap(col,amt){const key=col+amt.toFixed(3);if(key===tintNow)return;t
  if(!BASE){BASE=[];for(const l of st.layers){const pr={background:'background-color',fill:'fill-color',line:'line-color'}[l.type];
   if(!pr||OURS.has(l.id)||!l.paint||l.paint[pr]==null)continue;BASE.push([l.id,pr,l.paint[pr]])}}
  const t=[1,3,5].map(i=>parseInt(col.slice(i,i+2),16));for(const [id,pr,v] of BASE)try{map.setPaintProperty(id,pr,amt>.002?tintVal(v,t,amt):v)}catch(e){}}
-const OURS=new Set(['b3d','b3d-roof','n-spill','n-street','shadows','routes','r-net','r-metro','r-focus','v-glow','v','v-sel','v-dir','v-lab','sat','hill']);
+const OURS=new Set(['b3d','b3d-roof','n-spill','n-street','shadows','routes','r-net','r-metro','r-focus','v-glow','v','v-sel','v-dir','v-lab','sat']);
 // ---- shadows: each building's footprint is pushed away from the sun by height ÷ tan(sun altitude). Its exact shadow is the
 // footprint at its base, the footprint at its roof, and every wall swept between the two. All shadows are painted in one colour
 // onto one image laid on the ground under the 3D buildings, so overlapping shadows don't darken each other, and the edges are
@@ -673,13 +652,18 @@ const OURS=new Set(['b3d','b3d-roof','n-spill','n-street','shadows','routes','r-
 let sunKey='',shT=0,shSeq=0,shUrl=null,shBox=[[26.09,44.44],[26.11,44.44],[26.11,44.43],[26.09,44.43]];
 const EMPTY_PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const SHC=document.createElement('canvas');SHC.width=SHC.height=2048;const shx=SHC.getContext('2d');
-function shadowsSoon(){clearTimeout(shT);shT=setTimeout(shadowGeo,120)}
+// soft = after the map was moved: skipped when the view is still well inside the shadows already drawn, at about the same zoom
+let shSoft=true,shZ=0;function shadowsSoon(soft){if(soft!==true)shSoft=false;clearTimeout(shT);shT=setTimeout(()=>{const s=shSoft;shSoft=true;shadowGeo(s)},120)}
 const mX=lo=>(lo+180)/360,mY=la=>(1-Math.log(Math.tan(Math.PI/4+la*RAD/2))/Math.PI)/2;
-function shadowGeo(){const src=map.getSource('shadows');if(!src||!src.updateImage)return;const seq=++shSeq;const s=sunPos(simNow()),z=map.getZoom();
+function shadowGeo(soft){const src=map.getSource('shadows');if(!src||!src.updateImage)return;const s=sunPos(simNow()),z=map.getZoom();
+ if(soft&&shUrl&&Math.abs(z-shZ)<.6){const b=map.getBounds(),[[w,n],[e],,[,sth]]=shBox,iw=(e-w)*.04,ih=(n-sth)*.04;
+  if(b.getWest()>w+iw&&b.getEast()<e-iw&&b.getSouth()>sth+ih&&b.getNorth()<n-ih)return}
+ const seq=++shSeq;shZ=z;
  shx.clearRect(0,0,SHC.width,SHC.height);
  if(!(s.alt<1||z<14||!$('bld').checked||!map.getLayer('b3d'))){
   const c=map.getCenter(),bb=map.getBounds(),R=2000,dLa=R/111320,dLo=R/(111320*Math.cos(c.lat*RAD));
-  const W=Math.max(bb.getWest(),c.lng-dLo),E=Math.min(bb.getEast(),c.lng+dLo),S=Math.max(bb.getSouth(),c.lat-dLa),N=Math.min(bb.getNorth(),c.lat+dLa);
+  const mx=(bb.getEast()-bb.getWest())*.35,my=(bb.getNorth()-bb.getSouth())*.35;   // a margin round the view, so a short pan doesn't uncover unshaded ground
+  const W=Math.max(bb.getWest()-mx,c.lng-dLo),E=Math.min(bb.getEast()+mx,c.lng+dLo),S=Math.max(bb.getSouth()-my,c.lat-dLa),N=Math.min(bb.getNorth()+my,c.lat+dLa);
   const wm=(E-W)*111320*Math.cos(c.lat*RAD),hm=(N-S)*111320,CW=2048,CH=Math.max(256,Math.min(2048,Math.round(2048*hm/Math.max(1,wm))));
   if(SHC.height!==CH){SHC.height=CH}
   const x0=mX(W),kx=CW/(mX(E)-x0),y0=mY(N),ky=CH/(mY(S)-y0),P=(lo,la)=>[(mX(lo)-x0)*kx,(mY(la)-y0)*ky];
@@ -693,10 +677,15 @@ function shadowGeo(){const src=map.getSource('shadows');if(!src||!src.updateImag
    for(const r of rings){if(!r||r.length<3)continue;const c0=r[0];if(c0[0]<W-pad||c0[0]>E+pad||c0[1]<S-pad||c0[1]>N+pad)continue;
     const A=r.map(([x,y])=>P(x+ex*l0,y+ny*l0)),B=r.map(([x,y])=>P(x+ex*l1,y+ny*l1));
     poly(A.slice());poly(B.slice());for(let i=0;i<A.length-1;i++)poly([A[i],A[i+1],B[i+1],B[i]])}}   // base, roof, and each wall swept between them
-  shx.fill('nonzero');shx.filter='none';shBox=[[W,N],[E,N],[E,S],[W,S]]}
+  shx.fill('nonzero');shx.filter='none';
+  // feather the edges, so where the drawn area ends (2 km out, towards the horizon) the shadows fade out instead of stopping on a line
+  shx.globalCompositeOperation='destination-out';const fw=CW*.06,fh=CH*.06;
+  for(const [x0,y0,x1,y1,rx,ry,rw,rh] of [[0,0,fw,0,0,0,fw,CH],[CW,0,CW-fw,0,CW-fw,0,fw,CH],[0,0,0,fh,0,0,CW,fh],[0,CH,0,CH-fh,0,CH-fh,CW,fh]]){
+   const g=shx.createLinearGradient(x0,y0,x1,y1);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(1,'rgba(0,0,0,0)');shx.fillStyle=g;shx.fillRect(rx,ry,rw,rh)}
+  shx.globalCompositeOperation='source-over';shBox=[[W,N],[E,N],[E,S],[W,S]]}
  const box=shBox;SHC.toBlob(bl=>{if(seq!==shSeq||!bl)return;const s2=map.getSource('shadows');if(!s2)return;const u=URL.createObjectURL(bl),old=shUrl;shUrl=u;
   s2.updateImage({url:u,coordinates:box});if(old)setTimeout(()=>URL.revokeObjectURL(old),4000)},'image/png')}
-map.on('moveend',shadowsSoon);
+map.on('moveend',()=>shadowsSoon(true));
 map.on('sourcedata',e=>{if(e.sourceId==='openmaptiles'&&e.isSourceLoaded&&e.tile)shadowsSoon()});
 $('bld').addEventListener('change',shadowsSoon);
 // Lit windows. Each image is a facade of 8 × 8 windows drawn at one zoom level so that a window bay is about 3.4 m wide and
