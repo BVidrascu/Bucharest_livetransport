@@ -3,7 +3,7 @@
 Builds the timetable data for the GitHub Pages version of the Bucharest live map.
 Run by .github/workflows/pages.yml every day:  python build_site.py _site
 
-Writes _site/index.html, _site/satellite/index.html, _site/config.js, _site/data/static.json, _site/data/metro.json.
+Writes _site/index.html, _site/satellite/index.html, _site/trial/index.html, _site/config.js, _site/data/static.json, _site/data/metro.json.
 Data: TPBI GTFS (https://gtfs.tpbi.ro/regional/). Needs Python 3.8+ only.
 """
 import csv, io, json, os, ssl, struct, sys, threading, time, urllib.request, webbrowser, zipfile
@@ -303,7 +303,7 @@ def main(out):
             s.get("start_date", "0"), s.get("end_date", "99999999")] for s in services]
     with open(os.path.join(out, "data", "metro.json"), "w", encoding="utf-8") as fh:
         json.dump({"names": names, "cal": cal, "trips": trips}, fh, ensure_ascii=False, separators=(",", ":"))
-    for f in ("index.html", "config.js", os.path.join("satellite", "index.html")):
+    for f in ("index.html", "config.js", os.path.join("satellite", "index.html"), os.path.join("trial", "index.html")):
         if os.path.exists(os.path.join(HERE, f)):
             os.makedirs(os.path.dirname(os.path.join(out, f)), exist_ok=True)
             shutil.copy(os.path.join(HERE, f), os.path.join(out, f))
