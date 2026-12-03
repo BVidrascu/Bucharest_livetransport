@@ -16,6 +16,14 @@ Columns:
     status         0 = arriving at stop, 1 = stopped at stop, 2 = moving to stop
     stop_id, stop_seq
 
+Once a day it also downloads TPBI's static timetable (GTFS zip: stop names, line numbers, trips, shapes), which is what
+turns stop_id, route_id and trip_id into names. A copy is kept only when the timetable changes:
+
+    <out>/timetable/2026-12-03.zip       (the timetable as first seen on that day)
+    <out>/timetable/days.csv             (date, zip file valid that day, sha256): one line for every day collected
+
+so for any day's CSV, days.csv says which zip to join it with.
+
 <out>/status.json shows the last successful download, today's counts and the snapshot size.
 
 Needs Python 3.9+ and nothing else. Data: TPBI (Transport Public București-Ilfov), https://gtfs.tpbi.ro/regional/
@@ -25,13 +33,15 @@ Usage:
     python3 collector.py                      # run for ever, data in ~/bucharest-data
     python3 collector.py --once               # one download, then stop (to test)
     python3 collector.py --out /data --every 30 --raw
+    python3 collector.py --no-timetable          # skip the daily timetable copy
 """
-import argparse, csv, gzip, io, json, os, signal, struct, sys, time, urllib.request
+import argparse, csv, gzip, hashlib, io, json, os, signal, struct, sys, threading, time, urllib.request
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 FEEDS = ["https://bucharestlive.bog-vidrascu.workers.dev/",            # your relay (cached, so TPBI sees less load)
          "https://gtfs.tpbi.ro/api/gtfs-rt/vehiclePositions"]           # TPBI itself, if the relay is down
+GTFS_ZIP = "https://gtfs.tpbi.ro/regional/BUCHAREST-REGION.zip"      # TPBI static timetable
 TZ = ZoneInfo("Europe/Bucharest")
 COLS = ["feed_ts", "report_ts", "vehicle_id", "label", "plate", "route_id", "trip_id", "direction_id", "start_date", "start_time",
         "lat", "lon", "bearing", "speed_mps", "status", "stop_id", "stop_seq"]
@@ -155,6 +165,47 @@ def save_raw(out, ts, buf):
     with gzip.open(os.path.join(folder, d.strftime("%H%M%S") + ".pb.gz"), "wb") as fh:
         fh.write(buf)
 
+def save_timetable(out, day, st):
+    """Download the static timetable; keep a new copy only if it changed; record which copy applies to `day`."""
+    folder = os.path.join(out, "timetable")
+    os.makedirs(folder, exist_ok=True)
+    req = urllib.request.Request(GTFS_ZIP, headers={"User-Agent": "bucharest-live collector (research archive)"})
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        data = resp.read()
+    if data[:2] != b"PK":
+        raise RuntimeError("timetable download is not a zip file")
+    sha = hashlib.sha256(data).hexdigest()
+    days_path, latest_path = os.path.join(folder, "days.csv"), os.path.join(folder, "latest.json")
+    try:
+        with open(latest_path) as fh:
+            latest = json.load(fh)
+    except Exception:
+        latest = {}
+    name = latest.get("file")
+    if latest.get("sha256") != sha or not name or not os.path.exists(os.path.join(folder, name)):
+        name, n = day + ".zip", 1
+        while os.path.exists(os.path.join(folder, name)):            # changed twice in one day: 2026-12-03-2.zip
+            n += 1
+            name = "%s-%d.zip" % (day, n)
+        tmp = os.path.join(folder, name + ".tmp")
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, os.path.join(folder, name))
+        tmp = latest_path + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump({"file": name, "sha256": sha, "bytes": len(data), "first_seen": day}, fh)
+        os.replace(tmp, latest_path)
+    done = set()
+    if os.path.exists(days_path):
+        with open(days_path) as fh:
+            done = {line.split(",")[0] for line in fh}
+    if day not in done:
+        with open(days_path, "a") as fh:
+            if not done:
+                fh.write("date,file,sha256\n")
+            fh.write("%s,%s,%s\n" % (day, name, sha))
+    st["timetable"] = "%s (checked %s)" % (name, day)
+
 def write_status(out, st):
     tmp = os.path.join(out, "status.json.tmp")
     with open(tmp, "w") as fh:
@@ -169,6 +220,7 @@ def main():
     ap.add_argument("--feed", action="append", help="feed URL (repeat for fallbacks); default: your relay, then TPBI")
     ap.add_argument("--raw", action="store_true", help="also keep every raw snapshot (about 3-4x more disk)")
     ap.add_argument("--once", action="store_true", help="download once, print a summary and stop")
+    ap.add_argument("--no-timetable", action="store_true", help="don't keep the daily copy of the static timetable")
     a = ap.parse_args()
     feeds = a.feed or FEEDS
     os.makedirs(a.out, exist_ok=True)
@@ -186,9 +238,25 @@ def main():
         seen = {}
     st = {"started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "day": None, "snapshots_today": 0, "rows_today": 0,
           "failures_today": 0, "last_ok": None, "last_error": None, "last_snapshot_bytes": None, "last_vehicles": None, "source": None}
+    tt = {"day": None, "tried": 0, "thread": None}          # the timetable is fetched in the background so the 30 s rhythm never stalls
+    def timetable_job(day):
+        try:
+            save_timetable(a.out, day, st)
+            tt["day"] = day
+        except Exception as e:
+            st["timetable_error"] = "%s: %s" % (datetime.now(timezone.utc).isoformat(timespec="seconds"), e)
+    def maybe_timetable():
+        day = datetime.now(TZ).strftime("%Y-%m-%d")
+        busy = tt["thread"] is not None and tt["thread"].is_alive()
+        if a.no_timetable or busy or tt["day"] == day or time.time() - tt["tried"] < 1800:   # once a day; after a failure, retry in 30 min
+            return
+        tt["tried"] = time.time()
+        tt["thread"] = threading.Thread(target=timetable_job, args=(day,), daemon=True)
+        tt["thread"].start()
     print("collecting every %gs into %s" % (a.every, a.out), flush=True)
     while not stop["now"]:
         t0 = time.time()
+        maybe_timetable()
         try:
             buf, src = download(feeds)
             feed_ts, rows = parse(buf)
@@ -215,6 +283,8 @@ def main():
                       last_ok=datetime.now(timezone.utc).isoformat(timespec="seconds"), last_snapshot_bytes=len(buf),
                       last_vehicles=len(rows), source=src, file=path, file_bytes=os.path.getsize(path) if os.path.exists(path) else 0)
             if a.once:
+                if tt["thread"] is not None:
+                    tt["thread"].join(300)
                 print(json.dumps(st, indent=1)); write_status(a.out, st); return
         except Exception as e:
             st.update(failures_today=st["failures_today"] + 1, last_error="%s: %s" % (datetime.now(timezone.utc).isoformat(timespec="seconds"), e))
