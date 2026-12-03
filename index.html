@@ -89,6 +89,24 @@ svg{display:block}
 .msg{position:fixed;inset:0;display:none;place-items:center;padding:24px;text-align:center;z-index:9;background:light-dark(#f4f5f6,#0c1115)}
 .maplibregl-ctrl-bottom-right{bottom:var(--safe-b)}
 .maplibregl-ctrl-attrib.maplibregl-compact{background:var(--glass)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:999px!important;color:var(--ink)}
+/* time of day + weather (Settings), credits line */
+.tsec{border-top:1px solid var(--edge);margin-top:6px;padding-top:4px}
+.tsec .row{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-top:10px}.tsec .row output,.tsec .row .v{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+.tsec input[type=range]{flex:1;margin:8px 0 2px;accent-color:#1D71B8}
+.todhud{margin-left:2px;height:24px;padding:0 9px;border-radius:999px;background:#1D71B8;color:#fff;font-size:12px;font-weight:650}
+.seg2{display:flex;gap:2px;background:var(--press);border-radius:999px;padding:3px;margin-top:6px}
+.seg2 button{flex:1;height:28px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--mute)}
+.seg2 button[aria-pressed=true]{background:var(--fill);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tsec .now{height:26px;padding:0 10px;border-radius:999px;background:var(--fill);font-size:12px;font-weight:600}
+#wx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.credits{position:fixed;left:0;right:0;bottom:calc(3px + var(--safe-b));z-index:2;padding:0 12px;text-align:center;font-size:10.5px;line-height:13px;color:var(--ink);opacity:.78;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 3px light-dark(#fff,#000),0 0 7px light-dark(rgba(255,255,255,.9),rgba(0,0,0,.9))}
+.credits a{color:inherit;text-decoration:none}.credits a:hover{text-decoration:underline}
+.dock{bottom:calc(22px + var(--safe-b))}.sheet,.card{bottom:calc(86px + var(--safe-b))}
+@media(max-width:700px){
+ .credits{white-space:normal;font-size:10px;line-height:12px}
+ .dock{bottom:calc(36px + var(--safe-b))!important}.sheet,.card{bottom:calc(96px + var(--safe-b))!important}
+}
 @media(max-width:700px){
  .seg{top:60px}.seg button{height:30px;padding:0 13px}
  .chip span{display:none}.chip{padding:0 11px}.search{width:110px}
@@ -103,7 +121,7 @@ svg{display:block}
 <body>
 <div id="map" aria-label="3D map of Bucharest with live public transport vehicles"></div>
 
-<div class="glass hud" id="status" role="status"><span class="dot"></span><b>Bucharest</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span></div>
+<div class="glass hud" id="status" role="status"><span class="dot"></span><b>Bucharest</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span><button class="todhud" id="todHud" hidden title="Showing a chosen time of day. Click to go back to now"></button></div>
 
 <div class="glass seg" role="radiogroup" aria-label="Playback mode"><button role="radio" data-m="smooth" aria-checked="true" title="Continuous motion, about 1 min behind live">Smooth</button><button role="radio" data-m="live" aria-checked="false" title="Latest positions, updating in steps">Live</button></div>
 <input type="checkbox" id="smooth" checked hidden>
@@ -135,9 +153,15 @@ svg{display:block}
  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
  <label class="tog">Route lines<input type="checkbox" class="sw" id="rts" checked></label>
  <label class="tog">Hide positions older than 10 min<input type="checkbox" class="sw" id="stale" checked></label>
+ <div class="tsec"><div class="row"><span>Time of day</span><output id="todOut">now</output></div>
+  <div style="display:flex;gap:10px;align-items:center"><input type="range" id="tod" min="0" max="23.75" step="0.25" aria-label="Time of day shown on the map"><button class="now" id="todNow">Now</button></div>
+  <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>
+  <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="snow" aria-pressed="false">Snow</button></div></div>
  <p class="note" id="carNote"></p>
  <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
 </div>
+<canvas id="wx" aria-hidden="true"></canvas>
+<div class="credits" id="credits"></div>
 <div class="glass card" id="card" role="dialog" aria-live="polite"></div>
 <div class="glass tip" id="tip"></div>
 <div class="msg" id="msg"></div>
@@ -147,7 +171,16 @@ svg{display:block}
 <script>
 {
 const $=id=>document.getElementById(id);
-const SITE=window.SITE_CONFIG||null;   // set by config.js on the GitHub Pages version; null when served by bucharest_live.py
+const SITE=window.SITE_CONFIG||null;const SAT=!!window.SAT_MODE;   // SAT_MODE: set by satellite/index.html, puts satellite imagery under the map
+// ---- day/night + weather state ----
+const RAD=Math.PI/180;let tOff=0,WX={},wxMode='live',wxKind=null,wxInt=0;
+const simNow=()=>new Date(Date.now()+tOff);
+// Sun position for Bucharest (after V. Agafonkin's SunCalc): altitude above the horizon and azimuth clockwise from north, in degrees.
+function sunPos(date){const lat=44.43*RAD,lw=-26.10*RAD,d=date/86400000-0.5+2440588-2451545,M=RAD*(357.5291+0.98560028*d),
+ C=RAD*(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M)),L=M+C+RAD*102.9372+Math.PI,e=RAD*23.4397,
+ dec=Math.asin(Math.sin(e)*Math.sin(L)),ra=Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L)),H=RAD*(280.16+360.9856235*d)-lw-ra,
+ alt=Math.asin(Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos(H)),az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(lat)-Math.tan(dec)*Math.cos(lat));
+ return {alt:alt/RAD,az:(az/RAD+180)%360}}
 let STOPS={},MDATA=null;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MODES=[{k:'tram',n:'Tram',c:'#BE1622'},{k:'trolley',n:'Trolley',c:'#008D36'},{k:'bus',n:'Bus',c:'#1D71B8'},{k:'reg',n:'Ilfov',c:'#662483'},{k:'night',n:'Night',c:'#2D2E83'},{k:'metro',n:'Metro',c:'conic-gradient(#F8C301 0 20%,#495676 0 40%,#DA251C 0 60%,#3C746B 0 80%,#F7951E 0)'}];
@@ -158,8 +191,8 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Theme: 'auto' follows the computer's setting; the choice is remembered in this browser.
 const sysDark=matchMedia('(prefers-color-scheme: dark)');
 let theme='auto';try{theme=localStorage.getItem('theme')||'auto'}catch(e){}
-const wantDark=()=>theme==='dark'||(theme==='auto'&&sysDark.matches);
-const setRootTheme=()=>{if(theme==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=theme};
+const wantDark=()=>tOff?sunPos(simNow()).alt<-4:theme==='dark'||(theme==='auto'&&sunPos(simNow()).alt<-4);   // a chosen time of day sets day or night itself
+const setRootTheme=()=>{document.documentElement.dataset.theme=wantDark()?'dark':'light'};
 setRootTheme();let dark=wantDark();
 const styleUrl=()=>'https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron');
 if(SITE)document.querySelectorAll('a[href="flat"]').forEach(a=>a.remove());
@@ -172,7 +205,7 @@ let routes=[],RT={},MS={},MT=[],bus=[],met=[],msBase=0,msFetch=0,veh=[],prev={},
 const enabled=new Set(MODES.map(m=>m.k));let sel=null,focusLine=null;
 const CITY={center:[26.1025,44.437],zoom:11.4,pitch:38,bearing:-10},CENTRE={center:[26.0985,44.4345],zoom:15.3,pitch:62,bearing:-28};
 const map=new maplibregl.Map({container:'map',style:styleUrl(),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,minZoom:8.5,maxBounds:[[25.70,44.11],[26.56,44.90]],   // can't zoom out much past Bucharest and the Ilfov lines (Snagov to Vidra, Ciorogârla to Brănești), or pan away from it
- attributionControl:{compact:true}});
+ attributionControl:false});   // credits are drawn as one always-visible line along the bottom edge
 
 // ---------- 3D vehicle models (extruded parts, metres) ----------
 const M3D=16.2; // zoom where models take over from dots
@@ -216,13 +249,42 @@ function model(v,lo,la,hdg,color,kind,old,out,S){const h=hdg*Math.PI/180,sn=Math
 
 map.on('styleimagemissing',e=>{const m=/^a-([0-9A-Fa-f]{6})$/.exec(e.id);if(!m||map.hasImage(e.id))return;const s=64,c=document.createElement('canvas');c.width=c.height=s;const g=c.getContext('2d');g.fillStyle='#'+m[1];g.strokeStyle=dark?'#0c1115':'#fff';g.lineWidth=3;g.lineJoin='round';g.beginPath();g.moveTo(s/2,3);g.lineTo(s/2+9,18);g.lineTo(s/2-9,18);g.closePath();g.stroke();g.fill();map.addImage(e.id,g.getImageData(0,0,s,s),{pixelRatio:2})});
 
+// Satellite page: imagery goes just above the background; the base map's own fills (land use, parks, water) are hidden so the photo shows,
+// and its roads are faded so they read as a light overlay. With SITE.esriKey (a free ArcGIS key) it uses Esri's sharp aerial photos,
+// otherwise EOX's Sentinel-2 cloudless mosaic (10 m pixels: colourful, but soft when zoomed in close).
+function satBase(){
+ const layers=map.getStyle().layers,ek=SITE&&SITE.esriKey;
+ map.addSource('sat',ek?{type:'raster',tileSize:256,maxzoom:19,tiles:['https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token='+encodeURIComponent(ek)],
+   attribution:'Powered by <a href="https://www.esri.com">Esri</a> | Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}
+  :{type:'raster',tileSize:256,maxzoom:14,tiles:['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg'],
+   attribution:'<a href="https://s2maps.eu">Sentinel-2 cloudless - https://s2maps.eu</a> by <a href="https://eox.at">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2024)'});
+ const above=layers.find(l=>l.type!=='background');
+ map.addLayer({id:'sat',type:'raster',source:'sat',paint:{'raster-brightness-max':dark?.6:1,'raster-brightness-min':dark?0:.04,'raster-saturation':dark?-.3:-.1,'raster-contrast':dark?.08:.04,'raster-fade-duration':200}},above&&above.id);
+ layers.forEach(l=>{
+  if(l.type==='fill'&&l['source-layer']!=='building')map.setLayoutProperty(l.id,'visibility','none');
+  else if(l.type==='line'&&l['source-layer']==='waterway')map.setLayoutProperty(l.id,'visibility','none');
+  else if(l.type==='line'&&l['source-layer']==='transportation')map.setPaintProperty(l.id,'line-opacity',dark?.28:.38)})}
 function addLayers(){
+ if(SAT)satBase();
  const layers=map.getStyle().layers;const firstSym=(layers.find(l=>l.type==='symbol')||{}).id;
  layers.filter(l=>l['source-layer']==='building'&&l.type==='fill').forEach(l=>map.setLayoutProperty(l.id,'visibility','none'));
  map.addLayer({id:'b3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:12,paint:{
   'fill-extrusion-color':dark?['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#252d34',60,'#3a4650']:['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#eceef0',60,'#cfd3d7'],
   'fill-extrusion-height':['interpolate',['linear'],['zoom'],12,0,13,['coalesce',['get','render_height'],8]],
-  'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':dark?.92:.9}},firstSym);
+  'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':SAT?(dark?.8:.78):dark?.92:.9}},firstSym);
+ // dark roof caps over the window-patterned roofs, so windows only show on walls
+ const H0=['coalesce',['get','render_height'],8];
+ map.addLayer({id:'b3d-roof',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,layout:{visibility:'none'},paint:{'fill-extrusion-color':'#15181d',
+  'fill-extrusion-base':H0,'fill-extrusion-height':['+',H0,.35],'fill-extrusion-vertical-gradient':false}},firstSym);
+ // light spilling from shop windows and doorways onto the pavement round each building, and warm street lighting along the roads
+ map.addLayer({id:'n-spill',type:'line',source:'openmaptiles','source-layer':'building',minzoom:14,layout:{visibility:'none','line-join':'round'},
+  paint:{'line-color':'#ffb45e','line-opacity':.26,'line-width':['interpolate',['exponential',2],['zoom'],14,2.5,16,7,18,26,20,90],'line-blur':['interpolate',['exponential',2],['zoom'],14,2.5,16,7,18,26,20,90]}},'b3d');
+ map.addLayer({id:'n-street',type:'line',source:'openmaptiles','source-layer':'transportation',minzoom:11,layout:{visibility:'none','line-join':'round','line-cap':'round'},
+  filter:['match',['get','class'],['motorway','trunk','primary','secondary','tertiary','minor','service'],true,false],
+  paint:{'line-color':['match',['get','class'],['motorway','trunk','primary'],'#ffc37a','#ffad58'],
+   'line-opacity':['match',['get','class'],['motorway','trunk','primary','secondary'],.34,.24],
+   'line-width':['interpolate',['exponential',2],['zoom'],11,['match',['get','class'],['motorway','trunk','primary'],5,2],16,['match',['get','class'],['motorway','trunk','primary','secondary'],44,24],20,['match',['get','class'],['motorway','trunk','primary','secondary'],520,300]],
+   'line-blur':['interpolate',['exponential',2],['zoom'],11,4,16,30,20,380]}},'b3d');
  ['routes','veh','veh3d'].forEach(id=>map.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:[]}}));
  const op=(a,b)=>['interpolate',['linear'],['zoom'],M3D-.5,a,M3D+.3,b];
  map.addLayer({id:'r-net',type:'line',source:'routes',filter:['!=',['get','m'],'metro'],layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],11,.8,15,2.2],'line-opacity':['case',['in',['get','m'],['literal',['tram','trolley']]],.45,.28]}},firstSym);
@@ -235,16 +297,21 @@ function addLayers(){
  map.addLayer({id:'v-dir',type:'symbol',source:'veh',filter:['>=',['get','be'],0],minzoom:13,maxzoom:M3D+.3,layout:{'icon-image':['concat','a-',['get','h']],'icon-rotate':['get','be'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-size':['interpolate',['linear'],['zoom'],13,1,16,1.5]},paint:{'icon-opacity':op(1,0)}});
  map.addLayer({id:'v',type:'circle',source:'veh',paint:{'circle-color':['case',['boolean',['get','old'],false],dark?'#0c1115':'#ffffff',['boolean',['get','mt'],false],dark?'#0c1115':'#ffffff',['get','c']],'circle-radius':['interpolate',['linear'],['zoom'],10,2.5,13,4.5,16,8],'circle-stroke-width':['interpolate',['linear'],['zoom'],10,['case',['boolean',['get','mt'],false],2,1],15,['case',['boolean',['get','mt'],false],3.5,2]],'circle-stroke-color':['case',['boolean',['get','old'],false],['get','c'],['boolean',['get','mt'],false],['get','c'],dark?'#0c1115':'#ffffff'],'circle-pitch-alignment':'viewport','circle-opacity':op(1,0),'circle-stroke-opacity':op(1,0)}});
  map.addLayer({id:'v-sel',type:'circle',source:'veh',filter:['==',['get','id'],''],paint:{'circle-color':'rgba(0,0,0,0)','circle-radius':['interpolate',['linear'],['zoom'],10,9,15,15,18,40],'circle-stroke-width':2.5,'circle-stroke-color':dark?'#eef2f5':'#11161a','circle-pitch-alignment':'map'}});
+ map.addSource('shadows',{type:'geojson',data:{type:'FeatureCollection',features:[]},tolerance:.2});
+ map.addLayer({id:'shadows',type:'fill',source:'shadows',minzoom:14,paint:{'fill-color':'#1b2433','fill-opacity':0,'fill-antialias':true}},'b3d');   // building shadows on the ground (computed below)
+ map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
+  'circle-radius':['interpolate',['exponential',2],['zoom'],12,3,16,22,20,340]}},'b3d');   // headlight pools round vehicles at night
  map.addLayer({id:'v-lab',type:'symbol',source:'veh',minzoom:14.3,layout:{'text-field':['get','s'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':['interpolate',['linear'],['zoom'],14.3,['literal',[0,-1.3]],16,['literal',[0,-2.6]],18,['literal',[0,-5]]]},paint:{'text-color':dark?'#eef2f5':'#11161a','text-halo-color':dark?'#0c1115':'#ffffff','text-halo-width':1.6}});
+ BASE=null;tintNow='';applySun();credits();shadowsSoon();
  }
 map.on('load',()=>{addLayers();ready=true;start()});
 // Switching theme swaps the base map; our sources and layers are rebuilt on the new style.
 function applyTheme(){setRootTheme();const d=wantDark();drawThemeIcon();if(d===dark)return;dark=d;GLASS=dark?'#0b1216':'#22303a';for(const k in PARTS)delete PARTS[k];
  if(!ready)return;ready=false;map.setStyle(styleUrl(),{diff:false});
- map.once('style.load',()=>{addLayers();ready=true;roadsDue=true;routeGeo();
+ map.once('style.load',()=>{isNight=null;addLayers();ready=true;roadsDue=true;routeGeo();
   map.setLayoutProperty('b3d','visibility',$('bld').checked?'visible':'none');['r-net','r-metro'].forEach(l=>map.setLayoutProperty(l,'visibility',$('rts').checked?'visible':'none'));
   setFocus(focusLine,false);if(sel)map.setFilter('v-sel',['==',['get','id'],sel.id]);vehGeo()})}
-function drawThemeIcon(){const i=$('themeIcon');const lbl={auto:'Theme: automatic (follows your computer). Click for light',light:'Theme: light. Click for dark',dark:'Theme: dark. Click for automatic'}[theme];$('themeBtn').setAttribute('aria-label',lbl);$('themeBtn').title=lbl;
+function drawThemeIcon(){const i=$('themeIcon');const lbl={auto:'Theme: automatic (light by day, dark after sunset in Bucharest). Click for light',light:'Theme: light. Click for dark',dark:'Theme: dark. Click for automatic'}[theme];$('themeBtn').setAttribute('aria-label',lbl);$('themeBtn').title=lbl;
  i.innerHTML=theme==='light'?'<circle cx="9" cy="9" r="3.4" fill="currentColor"/><g stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 1.8v1.8M9 14.4v1.8M1.8 9h1.8M14.4 9h1.8M3.9 3.9l1.3 1.3M12.8 12.8l1.3 1.3M3.9 14.1l1.3-1.3M12.8 5.2l1.3-1.3"/></g>'
   :theme==='dark'?'<path d="M14.6 11.4A6.2 6.2 0 0 1 6.6 3.4a6.2 6.2 0 1 0 8 8z" fill="currentColor"/>'
   :'<circle cx="9" cy="9" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 2.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/><text x="9" y="9" font-size="0">A</text>'}
@@ -533,6 +600,122 @@ function servicesOn(y,m,d){const dt=new Date(Date.UTC(y,m-1,d)),wd=(dt.getUTCDay
 function activeMetro(){if(!MDATA)return [0,[]];const n=bucharestNow(),secs=n.hour*3600+n.minute*60+n.second,today=servicesOn(n.year,n.month,n.day),yday=servicesOn(n.year,n.month,n.day-1),out=[];
  MDATA.trips.forEach(([r,d,sh,svc,k],i)=>{for(const [off,act] of [[0,today],[86400,yday]]){const t=secs+off;if(act.has(svc)&&k[0][0]-60<=t&&t<=k[k.length-1][1]+60){out.push([r,d,sh,'t'+i,off,k.map(x=>[x[0],x[1],x[2],MDATA.names[x[3]]||''])]);break}}});
  return [secs,out]}
+
+// ================= real day and night =================
+const clamp01=x=>Math.max(0,Math.min(1,x));
+function mix(a,b,f){const p=x=>[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)),A=p(a),B=p(b);return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*f).toString(16).padStart(2,'0')).join('')}
+let isNight=null;
+// The 3D city is lit from the sun's real position over Bucharest: low and warm at sunrise and sunset, high and white at noon.
+// Clouds, rain and snow soften it; the sky above the horizon follows the same clock. After dark the light goes soft and even, so the
+// lit windows read as light sources instead of being shaded like paint, and the horizon takes on the city's orange glow.
+function applySun(){if(!map.getLayer('b3d'))return;const s=sunPos(simNow()),a=s.alt,wet=wxKind?1:0,cl=wxMode==='clear'?0:wxMode==='live'?(WX.cloud??0)/100:1,dim=1-.35*Math.max(cl,wet),night=a<-4;let pos,col,int;
+ if(a>-2){const f=clamp01(a/25);col=mix('#ffbf8a','#fffaf2',f);int=(.3+.22*f)*dim;pos=[1.5,s.az,Math.max(10,90-Math.max(a,3))]}
+ else if(!night){col='#c8b8f0';int=.28;pos=[1.5,s.az,85]}
+ else{col='#ffffff';int=.12;pos=[1.5,200,20]}
+ map.setLight({anchor:'map',position:pos,color:col,intensity:int});
+ const day=clamp01((a+5)/14),gold=clamp01(1-Math.abs(a-1)/7);let sky=mix('#050913','#6aa6e2',day),hor=mix('#2b2230','#d9e8f5',day);
+ sky=mix(sky,'#3d5a9e',gold*.5);hor=mix(hor,'#ff9a5c',gold*.8);hor=mix(hor,'#5a3d2b',(1-day)*.55);if(cl>.6||wet){sky=mix(sky,'#8b949c',.6*day);hor=mix(hor,'#b9bfc4',.6*day)}
+ try{map.setSky({'sky-color':sky,'horizon-color':hor,'fog-color':hor,'sky-horizon-blend':.6,'horizon-fog-blend':.5,'fog-ground-blend':1,'atmosphere-blend':0})}catch(e){}
+ // the ground takes the same light as the buildings: warm at golden hour, cool at dusk, greyer under cloud
+ let tc='#ffffff',ta=0;if(a>-4&&a<12){const g=clamp01(1-Math.max(0,a)/12);tc=a>=0?mix('#ff9a4d','#ffb070',clamp01(a/12)):'#8a7bc4';ta=(a>=0?.2*g:.16)}
+ if(!night&&(cl>.6||wet)){tc=ta?mix(tc,'#98a1aa',.5):'#98a1aa';ta=Math.max(ta,.1+.08*Math.max(cl,wet))}
+ tintMap(tc,ta);
+ const sh=night||a<1?0:clamp01((a-1)/6)*(1-.7*Math.max(cl>.5?cl:0,wet))*(dark?.42:.26);if(map.getLayer('shadows'))map.setPaintProperty('shadows','fill-opacity',sh);
+ const k=Math.round(a*4)+':'+Math.round(s.az*2);if(k!==sunKey){sunKey=k;shadowsSoon()}
+ nightLights(night)}
+// ---- base-map tint: every colour in the map style is blended a little toward the light's colour ----
+let BASE=null,tintNow='';const cctx=document.createElement('canvas').getContext('2d');
+function pc(str){cctx.fillStyle='#010203';cctx.fillStyle=str;const v=cctx.fillStyle;if(v==='#010203'&&!/^#0?10?20?3$/i.test(str))return null;
+ if(v[0]==='#')return [parseInt(v.slice(1,3),16),parseInt(v.slice(3,5),16),parseInt(v.slice(5,7),16),1];const m=v.match(/[\d.]+/g);return m?m.map(Number):null}
+function tintVal(v,t,f){if(typeof v==='string'){const c=pc(v);if(!c)return v;const r=c.slice(0,3).map((x,i)=>Math.round(x+(t[i]-x)*f));return `rgba(${r.join(',')},${c[3]??1})`}
+ if(Array.isArray(v))return v.map((x,i)=>i===0&&typeof x==='string'?x:tintVal(x,t,f));return v}
+function tintMap(col,amt){const key=col+amt.toFixed(3);if(key===tintNow)return;tintNow=key;const st=map.getStyle();if(!st)return;
+ if(!BASE){BASE=[];for(const l of st.layers){const pr={background:'background-color',fill:'fill-color',line:'line-color'}[l.type];
+  if(!pr||OURS.has(l.id)||!l.paint||l.paint[pr]==null)continue;BASE.push([l.id,pr,l.paint[pr]])}}
+ const t=[1,3,5].map(i=>parseInt(col.slice(i,i+2),16));for(const [id,pr,v] of BASE)try{map.setPaintProperty(id,pr,amt>.002?tintVal(v,t,amt):v)}catch(e){}}
+const OURS=new Set(['b3d','b3d-roof','n-spill','n-street','shadows','routes','r-net','r-metro','r-focus','v-glow','v','v-sel','v-dir','v-lab','sat']);
+// ---- shadows: each building's footprint is pushed away from the sun by height ÷ tan(sun altitude); the shadow is the outline
+// that covers the footprint at its base and at its roof (a convex hull), drawn on the ground under the 3D buildings ----
+let sunKey='',shT=0;
+function shadowsSoon(){clearTimeout(shT);shT=setTimeout(shadowGeo,120)}
+function hull(P){P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),lo=[],up=[];
+ for(const p of P){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
+ for(let i=P.length-1;i>=0;i--){const p=P[i];while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
+ up.pop();lo.pop();const h=lo.concat(up);h.push(h[0]);return h}
+function shadowGeo(){const src=map.getSource('shadows');if(!src)return;const s=sunPos(simNow()),z=map.getZoom();
+ if(s.alt<1||z<14||!$('bld').checked||!map.getLayer('b3d')){src.setData({type:'FeatureCollection',features:[]});return}
+ const L=1/Math.tan(Math.max(s.alt,2)*RAD),d=(s.az+180)*RAD,lat0=map.getCenter().lat,ex=Math.sin(d)/(111320*Math.cos(lat0*RAD)),ny=Math.cos(d)/111320;
+ const b=map.getBounds(),pad=.004,W=b.getWest()-pad,E=b.getEast()+pad,S=b.getSouth()-pad,N=b.getNorth()+pad,out=[];
+ for(const f of map.querySourceFeatures('openmaptiles',{sourceLayer:'building'})){const g=f.geometry;if(!g)continue;
+  const rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(p=>p[0]):[];
+  const h=+(f.properties.render_height??8)||8,h0=+(f.properties.render_min_height??0)||0,l1=Math.min(h*L,700),l0=Math.min(h0*L,700);
+  for(const r of rings){if(!r||r.length<3)continue;const c=r[0];if(c[0]<W||c[0]>E||c[1]<S||c[1]>N)continue;const P=[];
+   for(const [x,y] of r){P.push([x+ex*l0,y+ny*l0],[x+ex*l1,y+ny*l1])}out.push({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[hull(P)]}})}}
+ src.setData({type:'FeatureCollection',features:out})}
+map.on('moveend',shadowsSoon);
+map.on('sourcedata',e=>{if(e.sourceId==='openmaptiles'&&e.isSourceLoaded&&e.tile)shadowsSoon()});
+$('bld').addEventListener('change',shadowsSoon);
+// Lit windows. Each image is a facade of 8 × 8 windows drawn at one zoom level so that a window bay is about 3.4 m wide and
+// one storey high whatever the zoom (the map draws patterns at a fixed screen size per zoom level and blends between levels).
+// Four facades with more or fewer rooms lit: mostly warm home light, some cool office white, a few blue screens.
+const WINZ=[14,15,16,17,18,19];
+function winImg(v,z){const sp=8*2**(z-16),n=8,S=sp*n,c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');
+ g.fillStyle='#14171c';g.fillRect(0,0,S,S);let x=(v+1)*48271+z*7;const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
+ const lit=[.16,.3,.44,.6][v],ww=Math.max(2,Math.round(sp*.46)),wh=Math.max(2,Math.round(sp*.52));
+ for(let r=0;r<n;r++)for(let k=0;k<n;k++){const x0=k*sp+Math.round((sp-ww)/2),y0=r*sp+Math.round(sp*.2);
+  if(rnd()<lit){const t=rnd(),b=.7+.3*rnd(),base=t<.66?[255,201,120]:t<.9?[238,242,255]:[140,180,255];
+   const f=a=>`rgb(${base.map(c=>Math.round(c*a)).join(',')})`;g.fillStyle=f(b*.62);g.fillRect(x0,y0,ww,wh);
+   const i=Math.max(1,Math.round(sp/16)),part=rnd()<.3?Math.round(wh*.45):0;g.fillStyle=f(b);g.fillRect(x0+i,y0+i+part,ww-2*i,wh-2*i-part)}
+  else{g.fillStyle=rnd()<.5?'#1d232c':'#191e25';g.fillRect(x0,y0,ww,wh)}}
+ return g.getImageData(0,0,S,S)}
+function nightLights(on){if(!map.getLayer('b3d')||on===isNight&&map.getLayer('b3d-roof')&&(map.getLayoutProperty('b3d-roof','visibility')==='visible')===on)return;isNight=on;
+ const vis=on?'visible':'none';['b3d-roof','n-spill','n-street','v-glow'].forEach(l=>map.getLayer(l)&&map.setLayoutProperty(l,'visibility',vis));
+ if(on){for(let v=0;v<4;v++)for(const z of WINZ)if(!map.hasImage(`w${v}-${z}`))map.addImage(`w${v}-${z}`,winImg(v,z),{pixelRatio:2});
+  const V=['to-string',['%',['round',['*',['coalesce',['get','render_height'],8],13]],4]],img=z=>['concat','w',V,'-'+z];
+  map.setPaintProperty('b3d','fill-extrusion-pattern',['step',['zoom'],img(14),15,img(15),16,img(16),17,img(17),18,img(18),19,img(19)]);
+  map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',false);map.setPaintProperty('b3d','fill-extrusion-opacity',1)}
+ else{map.setPaintProperty('b3d','fill-extrusion-pattern',undefined);map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',true);map.setPaintProperty('b3d','fill-extrusion-opacity',SAT?(dark?.8:.78):dark?.92:.9)}}
+// Live weather for Bucharest from Open-Meteo (free, no key), every 10 minutes; rain and snow are drawn over the map.
+const WMO={0:'clear',1:'mostly clear',2:'partly cloudy',3:'overcast',45:'fog',48:'fog',51:'light drizzle',53:'drizzle',55:'heavy drizzle',56:'freezing drizzle',57:'freezing drizzle',61:'light rain',63:'rain',65:'heavy rain',66:'freezing rain',67:'freezing rain',71:'light snow',73:'snow',75:'heavy snow',77:'snow grains',80:'rain showers',81:'rain showers',82:'heavy showers',85:'snow showers',86:'snow showers',95:'thunderstorm',96:'thunderstorm',99:'thunderstorm'};
+async function getWeather(){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=44.43&longitude=26.10&current=temperature_2m,precipitation,rain,showers,snowfall,cloud_cover,weather_code,wind_speed_10m,wind_direction_10m&timezone=Europe%2FBucharest');
+ const c=(await r.json()).current;WX={temp:c.temperature_2m,pr:c.precipitation,rain:(c.rain||0)+(c.showers||0),snow:c.snowfall||0,cloud:c.cloud_cover,code:c.weather_code,wind:c.wind_speed_10m,wdir:c.wind_direction_10m}}catch(e){}setWx()}
+function setWx(){const code=WX.code;let k=null,i=.45;
+ if(wxMode==='rain'){k='rain';i=.55}else if(wxMode==='snow'){k='snow';i=.55}else if(wxMode==='live'){
+  if(WX.snow>0||[71,73,75,77,85,86].includes(code)){k='snow';i=clamp01((WX.snow||.3)/1.5)}
+  else if(WX.rain>0||(code>=51&&code<=67)||(code>=80&&code<=82)||code>=95){k='rain';i=clamp01((WX.pr||WX.rain||.5)/4)}}
+ wxKind=k;wxInt=Math.max(.2,i);$('wxNow').textContent=WX.temp!=null?`${Math.round(WX.temp)} °C · ${WMO[code]??'—'}`:'unavailable';
+ document.querySelectorAll('#wxSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.w===wxMode)));applySun()}
+getWeather();setInterval(getWeather,600000);
+$('wxSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;wxMode=b.dataset.w;setWx()};
+const wxc=$('wx'),wctx=wxc.getContext('2d');let drops=[],wxLast=0;
+const wxFit=()=>{wxc.width=innerWidth;wxc.height=innerHeight};wxFit();addEventListener('resize',wxFit);
+function newDrop(any){const snow=wxKind==='snow',W=wxc.width,H=wxc.height;return {x:Math.random()*(W+120)-60,y:any?Math.random()*H:-30-Math.random()*80,
+ s:snow?35+Math.random()*55:850+Math.random()*450,l:12+Math.random()*12,r:.8+Math.random()*1.9,p:Math.random()*6.3}}
+function wxLoop(now){requestAnimationFrame(wxLoop);const W=wxc.width,H=wxc.height;
+ if(!wxKind||reduce){if(drops.length){drops=[];wctx.clearRect(0,0,W,H)}wxLast=0;return}
+ const dt=wxLast?Math.min(.05,(now-wxLast)/1000):0;wxLast=now;const snow=wxKind==='snow',n=Math.round((snow?110:150)+(snow?260:450)*wxInt);
+ if(drops.length&&(drops[0].snow!==snow))drops=[];while(drops.length<n){const d=newDrop(true);d.snow=snow;drops.push(d)}drops.length=n;
+ const drift=Math.sin(((WX.wdir??270)+180-map.getBearing())*RAD)*Math.min(WX.wind??10,45)*5;
+ wctx.clearRect(0,0,W,H);
+ if(!snow){wctx.strokeStyle=dark?'rgba(180,200,230,.36)':'rgba(95,115,140,.42)';wctx.lineWidth=1.1;wctx.beginPath();
+  for(const d of drops){d.y+=d.s*dt;d.x+=drift*dt;if(d.y>H+30||d.x<-80||d.x>W+80)Object.assign(d,newDrop(false),{snow});const k=d.l/d.s;wctx.moveTo(d.x,d.y);wctx.lineTo(d.x-drift*k,d.y-d.l)}wctx.stroke()}
+ else{wctx.fillStyle=dark?'rgba(235,242,250,.85)':'rgba(255,255,255,.95)';wctx.shadowColor='rgba(0,0,0,.25)';wctx.shadowBlur=dark?0:2;
+  for(const d of drops){d.y+=d.s*dt;d.x+=(Math.sin(now/900+d.p)*16+drift*.35)*dt;if(d.y>H+10||d.x<-40||d.x>W+40)Object.assign(d,newDrop(false),{snow});wctx.beginPath();wctx.arc(d.x,d.y,d.r,0,6.283);wctx.fill()}wctx.shadowBlur=0}}
+requestAnimationFrame(wxLoop);
+// Time of day (Settings): see the city at any hour today.
+function bucHour(){const n=bucharestNow();return n.hour+n.minute/60}
+// A chosen time also decides light or dark map (it overrides the theme button until you press Now); the switch happens as you drag past dusk or dawn.
+function showTod(){const h=(bucHour()+tOff/3600000+24)%24,t=`${String(Math.floor(h)).padStart(2,'0')}:${String(Math.round(h%1*60)%60).padStart(2,'0')}`;$('tod').value=h;
+ $('todOut').textContent=tOff?t:'now';const hb=$('todHud');hb.hidden=!tOff;hb.textContent=t}
+$('tod').oninput=e=>{tOff=(+e.target.value-bucHour())*3600000;if(Math.abs(tOff)<450000)tOff=0;showTod();applyTheme();applySun()};
+const todNow=()=>{tOff=0;showTod();applyTheme();applySun()};$('todNow').onclick=todNow;$('todHud').onclick=todNow;
+setInterval(()=>{showTod();applyTheme();applySun()},60000);showTod();
+
+// ================= credits: always visible along the bottom edge =================
+function credits(){const seen=new Set(),parts=['Data source: <a href="https://gtfs.tpbi.ro/regional/">TPBI (Transport Public București-Ilfov)</a>'];
+ const st=map.getStyle();if(st)for(const id in st.sources){const a=(map.getSource(id)||{}).attribution;if(a&&!seen.has(a)){seen.add(a);parts.push(a)}}
+ parts.push('Weather: <a href="https://open-meteo.com/">Open-Meteo</a>');$('credits').innerHTML=parts.join(' · ')}
+map.on('sourcedata',e=>{if(e.sourceDataType==='metadata')credits()});
 async function start(){
  try{let j;if(SITE){const [a,b]=await Promise.all([fetch(SITE.data+'static.json').then(r=>r.json()),fetch(SITE.data+'metro.json').then(r=>r.json())]);j=a;STOPS=a.stops||{};MDATA=b}else j=await (await fetch('api/static',{cache:'no-store'})).json();
   STOPC=j.sc||{};for(const id in (j.rs||{}))RS[id]=j.rs[id].map(e=>e?mkShape(decode(e,j.p)):null);
