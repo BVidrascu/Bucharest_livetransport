@@ -90,17 +90,14 @@ svg{display:block}
 .maplibregl-ctrl-bottom-right{bottom:var(--safe-b)}
 .maplibregl-ctrl-attrib.maplibregl-compact{background:var(--glass)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:999px!important;color:var(--ink)}
 /* trial panel, weather, credits */
-.trial{left:16px;top:120px;width:272px;border-radius:22px;padding:4px 14px 10px}
-.trh{display:flex;align-items:baseline;gap:8px;width:100%;padding:7px 0 5px;font-size:14px;font-weight:650;text-align:left}
-.trh span{font-size:12px;font-weight:400;color:var(--mute)}.trh::after{content:"";margin-left:auto;width:7px;height:7px;border:solid var(--mute);border-width:0 1.6px 1.6px 0;transform:rotate(45deg) translateY(-3px);transition:transform .2s}
-.trial.open .trh::after{transform:rotate(-135deg)}
-.trial:not(.open) .trb{display:none}
-.trb .row{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-top:8px}.trb .row output,.trb .row .v{color:var(--mute);font-variant-numeric:tabular-nums}
-.trb input[type=range]{width:100%;margin:6px 0 0;accent-color:#1D71B8}
+.tsec{border-top:1px solid var(--edge);margin-top:6px;padding-top:4px}
+.tsec .row{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-top:10px}.tsec .row output,.tsec .row .v{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+.tsec input[type=range]{flex:1;margin:8px 0 2px;accent-color:#1D71B8}
+.todhud{margin-left:2px;height:24px;padding:0 9px;border-radius:999px;background:#1D71B8;color:#fff;font-size:12px;font-weight:650}
 .seg2{display:flex;gap:2px;background:var(--press);border-radius:999px;padding:3px;margin-top:6px}
 .seg2 button{flex:1;height:28px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--mute)}
 .seg2 button[aria-pressed=true]{background:var(--fill);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.trb .now{height:26px;padding:0 10px;border-radius:999px;background:var(--fill);font-size:12px;font-weight:600}
+.tsec .now{height:26px;padding:0 10px;border-radius:999px;background:var(--fill);font-size:12px;font-weight:600}
 #wx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
 .credits{position:fixed;left:0;right:0;bottom:calc(3px + var(--safe-b));z-index:2;padding:0 12px;text-align:center;font-size:10.5px;line-height:13px;color:var(--ink);opacity:.78;
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 3px light-dark(#fff,#000),0 0 7px light-dark(rgba(255,255,255,.9),rgba(0,0,0,.9))}
@@ -108,7 +105,6 @@ svg{display:block}
 .dock{bottom:calc(22px + var(--safe-b))}.sheet,.card{bottom:calc(86px + var(--safe-b))}
 @media(max-width:700px){
  .credits{white-space:normal;font-size:10px;line-height:12px}
- .trial{top:104px;width:calc(100vw - 96px)}
  .dock{bottom:calc(36px + var(--safe-b))!important}.sheet,.card{bottom:calc(96px + var(--safe-b))!important}
 }
 @media(max-width:700px){
@@ -125,7 +121,7 @@ svg{display:block}
 <body>
 <div id="map" aria-label="3D map of Bucharest with live public transport vehicles"></div>
 
-<div class="glass hud" id="status" role="status"><span class="dot"></span><b>Bucharest</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span></div>
+<div class="glass hud" id="status" role="status"><span class="dot"></span><b>Bucharest</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span><button class="todhud" id="todHud" hidden title="Showing a chosen time of day. Click to go back to now"></button></div>
 
 <div class="glass seg" role="radiogroup" aria-label="Playback mode"><button role="radio" data-m="smooth" aria-checked="true" title="Continuous motion, about 1 min behind live">Smooth</button><button role="radio" data-m="live" aria-checked="false" title="Latest positions, updating in steps">Live</button></div>
 <input type="checkbox" id="smooth" checked hidden>
@@ -157,18 +153,12 @@ svg{display:block}
  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
  <label class="tog">Route lines<input type="checkbox" class="sw" id="rts" checked></label>
  <label class="tog">Hide positions older than 10 min<input type="checkbox" class="sw" id="stale" checked></label>
+ <div class="tsec"><div class="row"><span>Time of day</span><output id="todOut">now</output></div>
+  <div style="display:flex;gap:10px;align-items:center"><input type="range" id="tod" min="0" max="23.75" step="0.25" aria-label="Time of day shown on the map"><button class="now" id="todNow">Now</button></div>
+  <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>
+  <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="snow" aria-pressed="false">Snow</button></div></div>
  <p class="note" id="carNote"></p>
  <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
-</div>
-<div class="glass trial open" id="trial">
- <button class="trh" id="trialBtn" aria-expanded="true">Trial<span>day &amp; night · weather</span></button>
- <div class="trb">
-  <div class="row"><span>Time of day</span><output id="todOut">now</output></div>
-  <div style="display:flex;gap:8px;align-items:center"><input type="range" id="tod" min="0" max="23.75" step="0.25" aria-label="Preview time of day"><button class="now" id="todNow">Now</button></div>
-  <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>
-  <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="snow" aria-pressed="false">Snow</button></div>
-  <p class="note" style="margin-top:9px">Drag the time to preview the city at any hour today. Live weather is Bucharest's current weather.</p>
- </div>
 </div>
 <canvas id="wx" aria-hidden="true"></canvas>
 <div class="credits" id="credits"></div>
@@ -202,7 +192,7 @@ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Theme: 'auto' follows the computer's setting; the choice is remembered in this browser.
 const sysDark=matchMedia('(prefers-color-scheme: dark)');
 let theme='auto';try{theme=localStorage.getItem('theme')||'auto'}catch(e){}
-const wantDark=()=>theme==='dark'||(theme==='auto'&&sunPos(simNow()).alt<-4);
+const wantDark=()=>tOff?sunPos(simNow()).alt<-4:theme==='dark'||(theme==='auto'&&sunPos(simNow()).alt<-4);   // a chosen time of day sets day or night itself
 const setRootTheme=()=>{document.documentElement.dataset.theme=wantDark()?'dark':'light'};
 setRootTheme();let dark=wantDark();
 const styleUrl=()=>'https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron');
@@ -675,19 +665,18 @@ function wxLoop(now){requestAnimationFrame(wxLoop);const W=wxc.width,H=wxc.heigh
 requestAnimationFrame(wxLoop);
 // Time-of-day preview (trial only): see the city at any hour today; the theme follows when set to automatic.
 function bucHour(){const n=bucharestNow();return n.hour+n.minute/60}
-function showTod(){const h=(bucHour()+tOff/3600000+24)%24;$('tod').value=h;$('todOut').textContent=tOff?`${String(Math.floor(h)).padStart(2,'0')}:${String(Math.round(h%1*60)).padStart(2,'0')} (preview)`:'now'}
-$('tod').oninput=e=>{tOff=(+e.target.value-bucHour())*3600000;showTod();applySun()};
-$('tod').onchange=()=>{if(theme==='auto')applyTheme()};
-$('todNow').onclick=()=>{tOff=0;showTod();applySun();if(theme==='auto')applyTheme()};
-setInterval(()=>{showTod();applySun();if(theme==='auto')applyTheme()},60000);showTod();
+// A chosen time also decides light or dark map (it overrides the theme button until you press Now); the switch happens as you drag past dusk or dawn.
+function showTod(){const h=(bucHour()+tOff/3600000+24)%24,t=`${String(Math.floor(h)).padStart(2,'0')}:${String(Math.round(h%1*60)%60).padStart(2,'0')}`;$('tod').value=h;
+ $('todOut').textContent=tOff?t:'now';const hb=$('todHud');hb.hidden=!tOff;hb.textContent=t}
+$('tod').oninput=e=>{tOff=(+e.target.value-bucHour())*3600000;if(Math.abs(tOff)<450000)tOff=0;showTod();applyTheme();applySun()};
+const todNow=()=>{tOff=0;showTod();applyTheme();applySun()};$('todNow').onclick=todNow;$('todHud').onclick=todNow;
+setInterval(()=>{showTod();applyTheme();applySun()},60000);showTod();
 
 // ================= credits: always visible along the bottom edge =================
 function credits(){const seen=new Set(),parts=['Data source: <a href="https://gtfs.tpbi.ro/regional/">TPBI (Transport Public București-Ilfov)</a>'];
  const st=map.getStyle();if(st)for(const id in st.sources){const a=(map.getSource(id)||{}).attribution;if(a&&!seen.has(a)){seen.add(a);parts.push(a)}}
  parts.push('Weather: <a href="https://open-meteo.com/">Open-Meteo</a>');$('credits').innerHTML=parts.join(' · ')}
 map.on('sourcedata',e=>{if(e.sourceDataType==='metadata')credits()});
-function setTrial(o){$('trial').classList.toggle('open',o);$('trialBtn').setAttribute('aria-expanded',String(o))}
-$('trialBtn').onclick=()=>setTrial(!$('trial').classList.contains('open'));if(innerWidth<700)setTrial(false);
 async function start(){
  try{let j;if(SITE){const [a,b]=await Promise.all([fetch(SITE.data+'static.json').then(r=>r.json()),fetch(SITE.data+'metro.json').then(r=>r.json())]);j=a;STOPS=a.stops||{};MDATA=b}else j=await (await fetch('api/static',{cache:'no-store'})).json();
   STOPC=j.sc||{};for(const id in (j.rs||{}))RS[id]=j.rs[id].map(e=>e?mkShape(decode(e,j.p)):null);
