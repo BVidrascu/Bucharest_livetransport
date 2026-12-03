@@ -139,7 +139,7 @@ svg{display:block}
 .edge.b{bottom:0;height:calc(var(--safe-b) + 46px);background:linear-gradient(transparent,var(--edgeB,var(--pagebg)));
  -webkit-mask-image:linear-gradient(transparent,#000 65%);mask-image:linear-gradient(transparent,#000 65%)}
 .tint{position:fixed;left:0;right:0;height:12px;z-index:10;pointer-events:none;display:none}
-.tint.t{top:-8px;background-color:var(--edgeT,var(--pagebg))}.tint.b{bottom:-8px;background-color:var(--edgeB,var(--pagebg))}
+.tint.t{top:0;height:10px;background-color:var(--edgeT,var(--pagebg))}   /* the top strip must sit inside the page (at -8px Safari ignored it and fell back to the blurred band) */.tint.b{bottom:-8px;background-color:var(--edgeB,var(--pagebg))}
 @media(pointer:coarse){.edge{display:block}}
 @supports(-webkit-touch-callout:none){.tint{display:block}}
 /* touch screens: larger targets where there is room */
@@ -738,14 +738,14 @@ function shadowGeo(soft){const src=map.getSource('shadows');if(!src||!src.update
 map.on('moveend',()=>shadowsSoon(true));
 map.on('sourcedata',e=>{if(e.sourceId==='openmaptiles'&&e.isSourceLoaded&&e.tile)shadowsSoon()});
 $('bld').addEventListener('change',shadowsSoon);
-// Lit windows. Each image is a facade of 5 windows across and 8 storeys down, drawn at one zoom level so that a window bay is about 5.5 m wide and
+// Lit windows. Each image is a facade of 8 × 8 windows drawn at one zoom level so that a window bay is about 3.4 m wide and
 // one storey high whatever the zoom (the map draws patterns at a fixed screen size per zoom level and blends between levels).
 // Four facades with more or fewer rooms lit: mostly warm home light, some cool office white, a few blue screens.
 const WINZ=[14,15,16,17,18,19];
 function winImg(v,z){const sp=8*2**(z-16),n=8,S=sp*n,c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');
  g.fillStyle='#14171c';g.fillRect(0,0,S,S);let x=(v+1)*48271+z*7;const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
- const lit=[.16,.3,.44,.6][v],cols=5,cw=S/cols,ww=Math.max(2,Math.round(cw*.5)),wh=Math.max(2,Math.round(sp*.52));   // 5 wider bays across (about 5.5 m each), 8 storeys down
- for(let r=0;r<n;r++)for(let k=0;k<cols;k++){const x0=Math.round(k*cw+(cw-ww)/2),y0=r*sp+Math.round(sp*.2);
+ const lit=[.16,.3,.44,.6][v],ww=Math.max(2,Math.round(sp*.46)),wh=Math.max(2,Math.round(sp*.52));
+ for(let r=0;r<n;r++)for(let k=0;k<n;k++){const x0=k*sp+Math.round((sp-ww)/2),y0=r*sp+Math.round(sp*.2);
   if(rnd()<lit){const t=rnd(),b=.7+.3*rnd(),base=t<.66?[255,201,120]:t<.9?[238,242,255]:[140,180,255];
    const f=a=>`rgb(${base.map(c=>Math.round(c*a)).join(',')})`;g.fillStyle=f(b*.62);g.fillRect(x0,y0,ww,wh);
    const i=Math.max(1,Math.round(sp/16)),part=rnd()<.3?Math.round(wh*.45):0;g.fillStyle=f(b);g.fillRect(x0+i,y0+i+part,ww-2*i,wh-2*i-part)}
