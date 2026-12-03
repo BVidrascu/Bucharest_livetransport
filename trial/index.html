@@ -89,27 +89,19 @@ svg{display:block}
 .msg{position:fixed;inset:0;display:none;place-items:center;padding:24px;text-align:center;z-index:9;background:light-dark(#f4f5f6,#0c1115)}
 .maplibregl-ctrl-bottom-right{bottom:var(--safe-b)}
 .maplibregl-ctrl-attrib.maplibregl-compact{background:var(--glass)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:999px!important;color:var(--ink)}
-/* trial panel, weather, cab view, credits */
+/* trial panel, weather, credits */
 .trial{left:16px;top:120px;width:272px;border-radius:22px;padding:4px 14px 10px}
 .trh{display:flex;align-items:baseline;gap:8px;width:100%;padding:7px 0 5px;font-size:14px;font-weight:650;text-align:left}
 .trh span{font-size:12px;font-weight:400;color:var(--mute)}.trh::after{content:"";margin-left:auto;width:7px;height:7px;border:solid var(--mute);border-width:0 1.6px 1.6px 0;transform:rotate(45deg) translateY(-3px);transition:transform .2s}
 .trial.open .trh::after{transform:rotate(-135deg)}
 .trial:not(.open) .trb{display:none}
-.trb .tog{padding:6px 0;font-size:14px}
-.trb .row{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-top:10px}.trb .row output,.trb .row .v{color:var(--mute);font-variant-numeric:tabular-nums}
+.trb .row{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-top:8px}.trb .row output,.trb .row .v{color:var(--mute);font-variant-numeric:tabular-nums}
 .trb input[type=range]{width:100%;margin:6px 0 0;accent-color:#1D71B8}
-.leg{display:flex;gap:2px;margin:2px 0}.leg i{flex:1;height:6px;border-radius:3px}
-.legl{display:flex;justify-content:space-between;font-size:10.5px;color:var(--mute)}
-.trinfo{font-size:11.5px;color:var(--mute);margin:3px 0 0}
 .seg2{display:flex;gap:2px;background:var(--press);border-radius:999px;padding:3px;margin-top:6px}
 .seg2 button{flex:1;height:28px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--mute)}
 .seg2 button[aria-pressed=true]{background:var(--fill);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .trb .now{height:26px;padding:0 10px;border-radius:999px;background:var(--fill);font-size:12px;font-weight:600}
 #wx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
-.cabbar{left:50%;top:16px;transform:translateX(-50%);border-radius:999px;padding:6px 6px 6px 7px;display:none;align-items:center;gap:10px;font-size:14px;font-weight:600;white-space:nowrap;max-width:calc(100vw - 24px)}
-.cabbar .to{overflow:hidden;text-overflow:ellipsis}
-.cab .cabbar{display:flex}
-.cab .dock,.cab .ctl,.cab .seg,.cab .trial,.cab .card,.cab .sheet,.cab .hud{display:none!important}
 .credits{position:fixed;left:0;right:0;bottom:calc(3px + var(--safe-b));z-index:2;padding:0 12px;text-align:center;font-size:10.5px;line-height:13px;color:var(--ink);opacity:.78;
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 3px light-dark(#fff,#000),0 0 7px light-dark(rgba(255,255,255,.9),rgba(0,0,0,.9))}
 .credits a{color:inherit;text-decoration:none}.credits a:hover{text-decoration:underline}
@@ -169,21 +161,16 @@ svg{display:block}
  <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
 </div>
 <div class="glass trial open" id="trial">
- <button class="trh" id="trialBtn" aria-expanded="true">Trial<span>traffic · day &amp; night · cab view</span></button>
+ <button class="trh" id="trialBtn" aria-expanded="true">Trial<span>day &amp; night · weather</span></button>
  <div class="trb">
-  <label class="tog">Live traffic (bus speeds)<input type="checkbox" class="sw" id="trf" checked></label>
-  <div class="leg"><i style="background:#8e1b1b"></i><i style="background:#e0392b"></i><i style="background:#f08a24"></i><i style="background:#e6c229"></i><i style="background:#35b05a"></i></div>
-  <div class="legl"><span>&lt;8</span><span>15</span><span>22</span><span>30+ km/h</span></div>
-  <p class="trinfo" id="trInfo">Collecting…</p>
   <div class="row"><span>Time of day</span><output id="todOut">now</output></div>
   <div style="display:flex;gap:8px;align-items:center"><input type="range" id="tod" min="0" max="23.75" step="0.25" aria-label="Preview time of day"><button class="now" id="todNow">Now</button></div>
   <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>
   <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="snow" aria-pressed="false">Snow</button></div>
-  <p class="note" style="margin-top:9px">Cab view: open any vehicle and press <b>Cab view</b>. Esc, drag or Exit to leave.</p>
+  <p class="note" style="margin-top:9px">Drag the time to preview the city at any hour today. Live weather is Bucharest's current weather.</p>
  </div>
 </div>
 <canvas id="wx" aria-hidden="true"></canvas>
-<div class="glass cabbar" id="cabBar" role="status"></div>
 <div class="credits" id="credits"></div>
 <div class="glass card" id="card" role="dialog" aria-live="polite"></div>
 <div class="glass tip" id="tip"></div>
@@ -197,7 +184,7 @@ svg{display:block}
 const $=id=>document.getElementById(id);
 const SITE=window.SITE_CONFIG||null;const SAT=!!window.SAT_MODE;   // SAT_MODE: set by satellite/index.html, puts satellite imagery under the map
 // ---- trial state ----
-const RAD=Math.PI/180;let lastSel=null,tOff=0,WX={},wxMode='live',wxKind=null,wxInt=0,cab=null,cabEase=false,camH=null,camLast=0,trDirty=false;const TR={};
+const RAD=Math.PI/180;let tOff=0,WX={},wxMode='live',wxKind=null,wxInt=0;
 const simNow=()=>new Date(Date.now()+tOff);
 // Sun position for Bucharest (after V. Agafonkin's SunCalc): altitude above the horizon and azimuth clockwise from north, in degrees.
 function sunPos(date){const lat=44.43*RAD,lw=-26.10*RAD,d=date/86400000-0.5+2440588-2451545,M=RAD*(357.5291+0.98560028*d),
@@ -296,10 +283,19 @@ function addLayers(){
   'fill-extrusion-color':dark?['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#252d34',60,'#3a4650']:['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#eceef0',60,'#cfd3d7'],
   'fill-extrusion-height':['interpolate',['linear'],['zoom'],12,0,13,['coalesce',['get','render_height'],8]],
   'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':SAT?(dark?.8:.78):dark?.92:.9}},firstSym);
- map.addSource('traffic',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
- map.addLayer({id:'traffic',type:'line',source:'traffic',layout:{'line-cap':'round','line-join':'round',visibility:$('trf').checked?'visible':'none'},
-  paint:{'line-color':['step',['get','sp'],'#8e1b1b',8,'#e0392b',15,'#f08a24',22,'#e6c229',30,'#35b05a'],'line-width':['interpolate',['linear'],['zoom'],11,2,14,4,17,8],
-   'line-offset':['interpolate',['linear'],['zoom'],11,1.5,14,3,17,6],'line-opacity':['get','o']}},'b3d');
+ // dark roof caps over the window-patterned roofs, so windows only show on walls
+ const H0=['coalesce',['get','render_height'],8];
+ map.addLayer({id:'b3d-roof',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,layout:{visibility:'none'},paint:{'fill-extrusion-color':'#15181d',
+  'fill-extrusion-base':H0,'fill-extrusion-height':['+',H0,.35],'fill-extrusion-vertical-gradient':false}},firstSym);
+ // light spilling from shop windows and doorways onto the pavement round each building, and warm street lighting along the roads
+ map.addLayer({id:'n-spill',type:'line',source:'openmaptiles','source-layer':'building',minzoom:14,layout:{visibility:'none','line-join':'round'},
+  paint:{'line-color':'#ffb45e','line-opacity':.26,'line-width':['interpolate',['exponential',2],['zoom'],14,2.5,16,7,18,26,20,90],'line-blur':['interpolate',['exponential',2],['zoom'],14,2.5,16,7,18,26,20,90]}},'b3d');
+ map.addLayer({id:'n-street',type:'line',source:'openmaptiles','source-layer':'transportation',minzoom:11,layout:{visibility:'none','line-join':'round','line-cap':'round'},
+  filter:['match',['get','class'],['motorway','trunk','primary','secondary','tertiary','minor','service'],true,false],
+  paint:{'line-color':['match',['get','class'],['motorway','trunk','primary'],'#ffc37a','#ffad58'],
+   'line-opacity':['match',['get','class'],['motorway','trunk','primary','secondary'],.34,.24],
+   'line-width':['interpolate',['exponential',2],['zoom'],11,['match',['get','class'],['motorway','trunk','primary'],5,2],16,['match',['get','class'],['motorway','trunk','primary','secondary'],44,24],20,['match',['get','class'],['motorway','trunk','primary','secondary'],520,300]],
+   'line-blur':['interpolate',['exponential',2],['zoom'],11,4,16,30,20,380]}},'b3d');
  ['routes','veh','veh3d'].forEach(id=>map.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:[]}}));
  const op=(a,b)=>['interpolate',['linear'],['zoom'],M3D-.5,a,M3D+.3,b];
  map.addLayer({id:'r-net',type:'line',source:'routes',filter:['!=',['get','m'],'metro'],layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],11,.8,15,2.2],'line-opacity':['case',['in',['get','m'],['literal',['tram','trolley']]],.45,.28]}},firstSym);
@@ -312,16 +308,16 @@ function addLayers(){
  map.addLayer({id:'v-dir',type:'symbol',source:'veh',filter:['>=',['get','be'],0],minzoom:13,maxzoom:M3D+.3,layout:{'icon-image':['concat','a-',['get','h']],'icon-rotate':['get','be'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-size':['interpolate',['linear'],['zoom'],13,1,16,1.5]},paint:{'icon-opacity':op(1,0)}});
  map.addLayer({id:'v',type:'circle',source:'veh',paint:{'circle-color':['case',['boolean',['get','old'],false],dark?'#0c1115':'#ffffff',['boolean',['get','mt'],false],dark?'#0c1115':'#ffffff',['get','c']],'circle-radius':['interpolate',['linear'],['zoom'],10,2.5,13,4.5,16,8],'circle-stroke-width':['interpolate',['linear'],['zoom'],10,['case',['boolean',['get','mt'],false],2,1],15,['case',['boolean',['get','mt'],false],3.5,2]],'circle-stroke-color':['case',['boolean',['get','old'],false],['get','c'],['boolean',['get','mt'],false],['get','c'],dark?'#0c1115':'#ffffff'],'circle-pitch-alignment':'viewport','circle-opacity':op(1,0),'circle-stroke-opacity':op(1,0)}});
  map.addLayer({id:'v-sel',type:'circle',source:'veh',filter:['==',['get','id'],''],paint:{'circle-color':'rgba(0,0,0,0)','circle-radius':['interpolate',['linear'],['zoom'],10,9,15,15,18,40],'circle-stroke-width':2.5,'circle-stroke-color':dark?'#eef2f5':'#11161a','circle-pitch-alignment':'map'}});
- map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],paint:{'circle-color':'#ffc874','circle-blur':1,'circle-opacity':0,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
-  'circle-radius':['interpolate',['exponential',2],['zoom'],12,3,16,24,20,380]}},'b3d');   // pools of light around vehicles at night
+ map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
+  'circle-radius':['interpolate',['exponential',2],['zoom'],12,3,16,22,20,340]}},'b3d');   // headlight pools round vehicles at night
  map.addLayer({id:'v-lab',type:'symbol',source:'veh',minzoom:14.3,layout:{'text-field':['get','s'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':['interpolate',['linear'],['zoom'],14.3,['literal',[0,-1.3]],16,['literal',[0,-2.6]],18,['literal',[0,-5]]]},paint:{'text-color':dark?'#eef2f5':'#11161a','text-halo-color':dark?'#0c1115':'#ffffff','text-halo-width':1.6}});
- trafficGeo();applySun();credits();
+ applySun();credits();
  }
 map.on('load',()=>{addLayers();ready=true;start()});
 // Switching theme swaps the base map; our sources and layers are rebuilt on the new style.
 function applyTheme(){setRootTheme();const d=wantDark();drawThemeIcon();if(d===dark)return;dark=d;GLASS=dark?'#0b1216':'#22303a';for(const k in PARTS)delete PARTS[k];
  if(!ready)return;ready=false;map.setStyle(styleUrl(),{diff:false});
- map.once('style.load',()=>{addLayers();ready=true;roadsDue=true;routeGeo();
+ map.once('style.load',()=>{isNight=null;addLayers();ready=true;roadsDue=true;routeGeo();
   map.setLayoutProperty('b3d','visibility',$('bld').checked?'visible':'none');['r-net','r-metro'].forEach(l=>map.setLayoutProperty(l,'visibility',$('rts').checked?'visible':'none'));
   setFocus(focusLine,false);if(sel)map.setFilter('v-sel',['==',['get','id'],sel.id]);vehGeo()})}
 function drawThemeIcon(){const i=$('themeIcon');const lbl={auto:'Theme: automatic (light by day, dark after sunset in Bucharest). Click for light',light:'Theme: light. Click for dark',dark:'Theme: dark. Click for automatic'}[theme];$('themeBtn').setAttribute('aria-label',lbl);$('themeBtn').title=lbl;
@@ -393,7 +389,7 @@ function sampleAt(h,T,v){if(!h||!h.length)return null;const A=h[0],L=h[h.length-
  const la=p[1][0]+(q[1][0]-p[1][0])*f,lo=p[1][1]+(q[1][1]-p[1][1])*f,dy=(q[1][0]-p[1][0])*110540,dx=(q[1][1]-p[1][1])*79000;
  return [la,lo,moving&&Math.hypot(dx,dy)>3?(Math.atan2(dx,dy)*180/Math.PI+360)%360:v.ph,info]}
 function playback(){const T=Date.now()/1000+skew-lag;for(const v of bus){const s=sampleAt(hist[v.id],T,v);if(s){v.py=s[0];v.px=s[1];v.ph=s[2];v.pstop=s[3].stop;v.pst=s[3].st;v.psh=s[4]||null;v.pd=s[5]||0}}}
-function tick(now){requestAnimationFrame(tick);carsTick(now);cabTick(now);
+function tick(now){requestAnimationFrame(tick);carsTick(now);
  if(smooth()){if(!ready||now-lastFrame<50)return;const dt=lastFrame?Math.min(5,(now-lastFrame)/1000):0;lastFrame=now;
   if(lag<DELAY)lag=Math.min(DELAY,lag+dt*WARM);if(MT.length)updMetro();playback();vehGeo()}
  else{lastFrame=0;if(anim<1){anim=reduce?1:Math.min(1,(now-animStart)/1400);vehGeo()}}}
@@ -506,8 +502,8 @@ function select(v){sel=v;const c=$('card');if(ready)map.setFilter('v-sel',['==',
  const r=RT[v.r];const col=r?'#'+r.color:'#1D71B8';const age=(Date.now()/1000-snapTs)+v.age;
  c.innerHTML=`<div class="hd"><span class="badge" style="background:${col}">${esc(r?r.short:'?')}</span><div><div class="to">${esc(headOf(v)||'—')}</div><div class="sub">${esc(r?nameOf(r):'')}</div></div><button class="x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
  <dl>${stp?`<dt>${sst===1?(v.metro?'At station':'At stop'):(v.metro?'Next station':'Next stop')}</dt><dd>${esc(stp)}</dd>`:''}${v.metro?'':`<dt>Updated</dt><dd>${ago(Math.max(0,age))} ago</dd>`}${v.label?`<dt>Vehicle</dt><dd>${esc(v.label)}</dd>`:''}</dl>${v.metro?'<p class="sub" style="margin:10px 0 0">Position from the timetable. Metrorex publishes no live train data, so delays won’t show.</p>':''}
- <div class="acts"><button class="act${follow===v.id?' on':''}" id="fol">${follow===v.id?'Following':'Follow'}</button><button class="act" id="only">Only line ${esc(r?r.short:'')}</button><button class="act" id="cabB">Cab view</button></div>`;
- c.style.display='block';c.querySelector('.x').onclick=()=>select(null);$('only').onclick=()=>setFocus(v.r,true);$('cabB').onclick=()=>enterCab(v.id);if(lastSel!==v.id){lastSel=v.id;if(innerWidth<700||innerHeight<760)setTrial(false)}
+ <div class="acts"><button class="act${follow===v.id?' on':''}" id="fol">${follow===v.id?'Following':'Follow'}</button><button class="act" id="only">Only line ${esc(r?r.short:'')}</button></div>`;
+ c.style.display='block';c.querySelector('.x').onclick=()=>select(null);$('only').onclick=()=>setFocus(v.r,true);
  $('fol').onclick=()=>{if(follow===v.id){follow=null;select(v);return}follow=null;map.flyTo({center:smooth()&&v.px!=null?[v.px,v.py]:[v.lo,v.la],zoom:18.3,pitch:66,bearing:(smooth()?v.ph:head[v.id])??map.getBearing(),duration:reduce?0:2400});map.once('moveend',()=>{follow=v.id;select(byId(v.id))});}}
 
 // ---------- dock, sheets ----------
@@ -579,7 +575,7 @@ async function poll(){try{const j=await getVehicles();lastOk=Date.now()/1000;
   bus=j.v.map(x=>({id:String(x[8]||x[0]+x[2]),r:x[0],d:x[1],la:x[2],lo:x[3],be:x[4],age:x[5],stop:x[6],label:x[7],st:x[9],sid:x[10]}));snapTs=j.ts;prev={};
   skew=j.ts-Date.now()/1000;   // feed clock minus this computer's clock
   for(const v of bus){const o=was[v.id];if(o){v.px=o.px;v.py=o.py;v.ph=o.ph}
-   const t=j.ts-v.age,h=hist[v.id]||(hist[v.id]=[]),L=h[h.length-1];if(!L||t>L.t+.5){const smp={t,la:v.la,lo:v.lo,be:v.be,stop:v.stop,st:v.st,sid:v.sid};snapSample(smp,v,L);h.push(smp);trafficObs(v,L,smp)}
+   const t=j.ts-v.age,h=hist[v.id]||(hist[v.id]=[]),L=h[h.length-1];if(!L||t>L.t+.5){const smp={t,la:v.la,lo:v.lo,be:v.be,stop:v.stop,st:v.st,sid:v.sid};snapSample(smp,v,L);h.push(smp)}
    const N=h[h.length-1];v.dla=N.pla;v.dlo=N.plo;v.sh=N.sh;v.md=N.md;
    while(h.length>2&&h[1].t<j.ts-lag-90)h.shift()}
   for(const id in hist){const h=hist[id];if(h[h.length-1].t<j.ts-900)delete hist[id]}
@@ -614,54 +610,42 @@ function activeMetro(){if(!MDATA)return [0,[]];const n=bucharestNow(),secs=n.hou
  MDATA.trips.forEach(([r,d,sh,svc,k],i)=>{for(const [off,act] of [[0,today],[86400,yday]]){const t=secs+off;if(act.has(svc)&&k[0][0]-60<=t&&t<=k[k.length-1][1]+60){out.push([r,d,sh,'t'+i,off,k.map(x=>[x[0],x[1],x[2],MDATA.names[x[3]]||''])]);break}}});
  return [secs,out]}
 
-// ================= TRIAL: live traffic from bus speeds =================
-// Every bus, trolleybus and Ilfov/night bus is a moving speed sensor. Between two consecutive reports on the same route
-// shape we know how far along the route it went and how long it took. That speed is written onto the 50 m pieces of
-// street it covered (shared between lines, kept apart by direction) and drawn on the right-hand side of the street,
-// red = crawling, green = flowing. Pieces fade after 5 min and are dropped after 20. Trams and metro run on their own tracks,
-// so they are left out; so are vehicles standing at a stop at both reports, and waits at a terminus.
-const TRSEG=50,TRMODES=new Set(['bus','trolley','reg','night']);
-function trafficObs(v,a,b){const r=RT[v.r];if(!r||!TRMODES.has(r.mode)||!a||!a.sh||a.sh!==b.sh)return;
- const dt=b.t-a.t,dd=b.md-a.md,sh=a.sh;if(dt<5||dt>150||dd<-15||dd>2500)return;
- if(a.st===1&&b.st===1)return;
- if(dd<8&&(a.md<150||a.md>sh.len-150))return;
- const sp=Math.max(0,dd)/dt*3.6;if(sp>80)return;
- let s0=Math.min(a.md,b.md),s1=Math.max(a.md,b.md);if(s1-s0<50){const m=(s0+s1)/2;s0=m-25;s1=m+25}
- for(let k=Math.floor(s0/TRSEG);k<=Math.floor(s1/TRSEG);k++){const d0=k*TRSEG,d1=d0+TRSEG;if(d1<=0||d0>=sh.len)continue;
-  const p0=along(sh,d0),pm=along(sh,d0+TRSEG/2),p1=along(sh,d1),hd=(Math.atan2((p1[0]-p0[0])*79300,(p1[1]-p0[1])*111320)/RAD+360)%360,
-   key=Math.round(pm[0]/.0006)+','+Math.round(pm[1]/.00045)+','+Math.round(hd/45)%8,c=TR[key];
-  if(c){c.sp=c.sp*.6+sp*.4;c.t=Math.max(c.t,b.t);c.n++}else TR[key]={g:[p0,pm,p1],sp,t:b.t,n:1}}
- trDirty=true}
-function trafficGeo(){if(!map.getSource('traffic'))return;const now=snapTs||Date.now()/1000,f=[];
- for(const k in TR){const c=TR[k],age=now-c.t;if(age>1200){delete TR[k];continue}
-  f.push({type:'Feature',properties:{sp:Math.round(c.sp),o:+Math.max(.3,Math.min(1,1-(age-300)/900)).toFixed(2)},geometry:{type:'LineString',coordinates:c.g}})}
- map.getSource('traffic').setData({type:'FeatureCollection',features:f});trDirty=false;
- $('trInfo').textContent=f.length?`${f.length.toLocaleString('en')} street pieces measured in the last 20 min`:'Collecting… each bus needs two reports (about 30 s)'}
-setInterval(()=>{if(ready&&$('trf').checked)trafficGeo()},4000);
-$('trf').onchange=e=>{if(ready)map.setLayoutProperty('traffic','visibility',e.target.checked?'visible':'none')};
-
 // ================= TRIAL: real day and night =================
 const clamp01=x=>Math.max(0,Math.min(1,x));
 function mix(a,b,f){const p=x=>[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)),A=p(a),B=p(b);return '#'+A.map((v,i)=>Math.round(v+(B[i]-v)*f).toString(16).padStart(2,'0')).join('')}
-// The 3D city is lit from the sun's real position over Bucharest: low and orange at sunrise and sunset, high and white at noon,
-// a cool moonlight at night. Clouds, rain and snow soften it. The sky colour above the horizon follows the same clock.
-function applySun(){if(!map.getLayer('b3d'))return;const s=sunPos(simNow()),a=s.alt,wet=wxKind?1:0,cl=(WX.cloud??0)/100,dim=1-.35*Math.max(cl,wet);let pos,col,int;
+let isNight=null;
+// The 3D city is lit from the sun's real position over Bucharest: low and warm at sunrise and sunset, high and white at noon.
+// Clouds, rain and snow soften it; the sky above the horizon follows the same clock. After dark the light goes soft and even, so the
+// lit windows read as light sources instead of being shaded like paint, and the horizon takes on the city's orange glow.
+function applySun(){if(!map.getLayer('b3d'))return;const s=sunPos(simNow()),a=s.alt,wet=wxKind?1:0,cl=(WX.cloud??0)/100,dim=1-.35*Math.max(cl,wet),night=a<-4;let pos,col,int;
  if(a>-2){const f=clamp01(a/25);col=mix('#ffbf8a','#fffaf2',f);int=(.3+.22*f)*dim;pos=[1.5,s.az,Math.max(10,90-Math.max(a,3))]}
- else{const f=clamp01((-a-2)/8);col=mix('#b79cff','#8ea6dc',f);int=.3;pos=[1.5,(s.az+180)%360,40]}
+ else if(!night){col='#c8b8f0';int=.28;pos=[1.5,s.az,85]}
+ else{col='#ffffff';int=.12;pos=[1.5,200,20]}
  map.setLight({anchor:'map',position:pos,color:col,intensity:int});
- const day=clamp01((a+5)/14),gold=clamp01(1-Math.abs(a-1)/7);let sky=mix('#050a18','#6aa6e2',day),hor=mix('#18223c','#d9e8f5',day);
- sky=mix(sky,'#3d5a9e',gold*.5);hor=mix(hor,'#ff9a5c',gold*.8);if(cl>.6||wet){sky=mix(sky,'#8b949c',.6*day);hor=mix(hor,'#b9bfc4',.6*day)}
+ const day=clamp01((a+5)/14),gold=clamp01(1-Math.abs(a-1)/7);let sky=mix('#050913','#6aa6e2',day),hor=mix('#2b2230','#d9e8f5',day);
+ sky=mix(sky,'#3d5a9e',gold*.5);hor=mix(hor,'#ff9a5c',gold*.8);hor=mix(hor,'#5a3d2b',(1-day)*.55);if(cl>.6||wet){sky=mix(sky,'#8b949c',.6*day);hor=mix(hor,'#b9bfc4',.6*day)}
  try{map.setSky({'sky-color':sky,'horizon-color':hor,'fog-color':hor,'sky-horizon-blend':.6,'horizon-fog-blend':.5,'fog-ground-blend':1,'atmosphere-blend':0})}catch(e){}
- nightLights(a<-4)}
-// At night: lit windows on the buildings and a warm pool of light around every vehicle.
-function winImg(seed){const w=32,h=32,c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#1d222b';g.fillRect(0,0,w,h);
- let x=seed*7919;const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
- for(let r=0;r<4;r++)for(let k=0;k<4;k++){const on=rnd()<.42;g.fillStyle=on?(rnd()<.7?'#ffd27a':'#fff0c8'):'#2b313c';g.fillRect(k*8+2,r*8+2,4,5)}
- return g.getImageData(0,0,w,h)}
-function nightLights(on){if(!map.getLayer('b3d'))return;map.setPaintProperty('v-glow','circle-opacity',on?.42:0);
- if(on){for(let i=0;i<4;i++)if(!map.hasImage('win'+i))map.addImage('win'+i,winImg(i+1),{pixelRatio:2});
-  map.setPaintProperty('b3d','fill-extrusion-pattern',['concat','win',['to-string',['%',['round',['*',['coalesce',['get','render_height'],8],13]],4]]])}
- else map.setPaintProperty('b3d','fill-extrusion-pattern',undefined)}
+ nightLights(night)}
+// Lit windows. Each image is a facade of 8 × 8 windows drawn at one zoom level so that a window bay is about 3.4 m wide and
+// one storey high whatever the zoom (the map draws patterns at a fixed screen size per zoom level and blends between levels).
+// Four facades with more or fewer rooms lit: mostly warm home light, some cool office white, a few blue screens.
+const WINZ=[14,15,16,17,18,19];
+function winImg(v,z){const sp=8*2**(z-16),n=8,S=sp*n,c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');
+ g.fillStyle='#14171c';g.fillRect(0,0,S,S);let x=(v+1)*48271+z*7;const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
+ const lit=[.16,.3,.44,.6][v],ww=Math.max(2,Math.round(sp*.46)),wh=Math.max(2,Math.round(sp*.52));
+ for(let r=0;r<n;r++)for(let k=0;k<n;k++){const x0=k*sp+Math.round((sp-ww)/2),y0=r*sp+Math.round(sp*.2);
+  if(rnd()<lit){const t=rnd(),b=.7+.3*rnd(),base=t<.66?[255,201,120]:t<.9?[238,242,255]:[140,180,255];
+   const f=a=>`rgb(${base.map(c=>Math.round(c*a)).join(',')})`;g.fillStyle=f(b*.62);g.fillRect(x0,y0,ww,wh);
+   const i=Math.max(1,Math.round(sp/16)),part=rnd()<.3?Math.round(wh*.45):0;g.fillStyle=f(b);g.fillRect(x0+i,y0+i+part,ww-2*i,wh-2*i-part)}
+  else{g.fillStyle=rnd()<.5?'#1d232c':'#191e25';g.fillRect(x0,y0,ww,wh)}}
+ return g.getImageData(0,0,S,S)}
+function nightLights(on){if(!map.getLayer('b3d')||on===isNight&&map.getLayer('b3d-roof')&&(map.getLayoutProperty('b3d-roof','visibility')==='visible')===on)return;isNight=on;
+ const vis=on?'visible':'none';['b3d-roof','n-spill','n-street','v-glow'].forEach(l=>map.getLayer(l)&&map.setLayoutProperty(l,'visibility',vis));
+ if(on){for(let v=0;v<4;v++)for(const z of WINZ)if(!map.hasImage(`w${v}-${z}`))map.addImage(`w${v}-${z}`,winImg(v,z),{pixelRatio:2});
+  const V=['to-string',['%',['round',['*',['coalesce',['get','render_height'],8],13]],4]],img=z=>['concat','w',V,'-'+z];
+  map.setPaintProperty('b3d','fill-extrusion-pattern',['step',['zoom'],img(14),15,img(15),16,img(16),17,img(17),18,img(18),19,img(19)]);
+  map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',false);map.setPaintProperty('b3d','fill-extrusion-opacity',1)}
+ else{map.setPaintProperty('b3d','fill-extrusion-pattern',undefined);map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',true);map.setPaintProperty('b3d','fill-extrusion-opacity',SAT?(dark?.8:.78):dark?.92:.9)}}
 // Live weather for Bucharest from Open-Meteo (free, no key), every 10 minutes; rain and snow are drawn over the map.
 const WMO={0:'clear',1:'mostly clear',2:'partly cloudy',3:'overcast',45:'fog',48:'fog',51:'light drizzle',53:'drizzle',55:'heavy drizzle',56:'freezing drizzle',57:'freezing drizzle',61:'light rain',63:'rain',65:'heavy rain',66:'freezing rain',67:'freezing rain',71:'light snow',73:'snow',75:'heavy snow',77:'snow grains',80:'rain showers',81:'rain showers',82:'heavy showers',85:'snow showers',86:'snow showers',95:'thunderstorm',96:'thunderstorm',99:'thunderstorm'};
 async function getWeather(){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=44.43&longitude=26.10&current=temperature_2m,precipitation,rain,showers,snowfall,cloud_cover,weather_code,wind_speed_10m,wind_direction_10m&timezone=Europe%2FBucharest');
@@ -696,34 +680,6 @@ $('tod').oninput=e=>{tOff=(+e.target.value-bucHour())*3600000;showTod();applySun
 $('tod').onchange=()=>{if(theme==='auto')applyTheme()};
 $('todNow').onclick=()=>{tOff=0;showTod();applySun();if(theme==='auto')applyTheme()};
 setInterval(()=>{showTod();applySun();if(theme==='auto')applyTheme()},60000);showTod();
-
-// ================= TRIAL: cab view =================
-// A low camera in the driver's seat of the vehicle you picked, following it along its line in Smooth mode.
-// The camera sits a little ahead of the vehicle's front at eye height (3–4 m on most screens), looking 6° down the road through a
-// wide 60° lens; turns are eased. Zoom is capped at 20.3: past that the map stops drawing buildings from its zoom-14 tiles.
-const CABP=84,CABFOV=60;let fov0=null;
-function cabPose(v,T){let lo,la,h,H;const r=RT[v.r],tram=r&&r.mode==='tram';
- if(v.metro){const L=v.sh.cum[v.sh.cum.length-1],HL=CAR*CARS/2,dc=L>2*HL?Math.max(HL,Math.min(L-HL,v.dist)):L/2;[lo,la,h]=poseAt(v.sh,dc+HL+.6,8);H=3.4}
- else{const s=sampleAt(hist[v.id],T,v);if(!s)return null;const half=(tram?TPITCH+TSEC/2:6)+.6;
-  if(s[4])[lo,la,h]=poseAt(s[4],s[5]+half,6);else{h=s[2]??0;lo=s[1]+Math.sin(h*RAD)*half/79300;la=s[0]+Math.cos(h*RAD)*half/111320}H=tram?3.6:3.2}
- return {lo,la,h,H}}
-function camFrom(p,bearing){const P=CABP*RAD,D=p.H/Math.cos(P),ahead=p.H*Math.tan(P),b=bearing*RAD,
- lo=p.lo+Math.sin(b)*ahead/(111320*Math.cos(p.la*RAD)),la=p.la+Math.cos(b)*ahead/111320,
- mpp=D/map.transform.cameraToCenterDistance,zoom=Math.log2(40075016.686*Math.cos(la*RAD)/(512*mpp));
- return {center:[lo,la],zoom:Math.min(20.3,zoom),pitch:CABP,bearing}}
-function enterCab(id){let v=byId(id);if(!v)return;if(!smooth()&&!v.metro)setMode('smooth');
- follow=null;cab=id;camLast=0;map.setMaxPitch(85);map.setMaxZoom(24);if(fov0==null)fov0=map.transform.fov;map.transform.fov=CABFOV;document.body.classList.add('cab');closeSheets();
- const r=RT[v.r];$('cabBar').innerHTML=`<span class="ln" style="background:#${esc(r?r.color:'1D71B8')}">${esc(r?r.short:'?')}</span><span class="to">${esc(headOf(v)||(r?nameOf(r):''))}</span><button class="act" id="cabX">Exit</button>`;$('cabX').onclick=exitCab;
- const dur=reduce?0:2600,p=cabPose(v,Date.now()/1000+skew-lag+(v.metro?0:dur/1000));if(!p){cabEase=false;return}
- camH=p.h;cabEase=true;map.flyTo({...camFrom(p,p.h),duration:dur,essential:true});map.once('moveend',()=>{cabEase=false})}
-function cabTick(now){if(!cab||cabEase)return;let v=byId(cab);if(!v){exitCab();return}
- if(v.metro&&MT.length){updMetro();v=byId(cab);if(!v){exitCab();return}}
- const p=cabPose(v,Date.now()/1000+skew-lag);if(!p)return;const dt=camLast?Math.min(.25,(now-camLast)/1000):0;camLast=now;
- const d=((p.h-camH+540)%360)-180;camH=(camH+d*Math.min(1,dt*2.6)+360)%360;map.jumpTo(camFrom(p,camH))}
-function exitCab(){if(!cab)return;const id=cab;cab=null;cabEase=false;document.body.classList.remove('cab');map.stop();map.setMaxZoom(22);if(fov0!=null)map.transform.fov=fov0;
- map.easeTo({pitch:62,zoom:17.4,duration:reduce?0:900});map.once('moveend',()=>map.setMaxPitch(78));const v=byId(id);if(v)select(v)}
-addEventListener('keydown',e=>{if(e.key==='Escape'&&cab)exitCab()});
-{const box=map.getCanvasContainer();['mousedown','touchstart','wheel'].forEach(t=>box.addEventListener(t,()=>{if(cab)exitCab()},{passive:true,capture:true}))}
 
 // ================= credits: always visible along the bottom edge =================
 function credits(){const seen=new Set(),parts=['Data source: <a href="https://gtfs.tpbi.ro/regional/">TPBI (Transport Public București-Ilfov)</a>'];
