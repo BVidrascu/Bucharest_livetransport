@@ -134,7 +134,7 @@ svg{display:block}
    cannot draw under them. So the .tint strips hand Safari the map's own colour at that edge (sampled from the map every few
    seconds), and the .edge bands blur and fade the map into that colour, so the bars read as the map running on, out of focus. */
 .edge{position:fixed;left:0;right:0;pointer-events:none;z-index:1;display:none;-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
-.edge.t{top:0;height:calc(var(--safe-t) + 34px);background:linear-gradient(var(--edgeT,var(--pagebg)),transparent);
+.edge.t{top:10px;height:calc(var(--safe-t) + 40px);background:linear-gradient(var(--edgeT,var(--pagebg)),transparent);
  -webkit-mask-image:linear-gradient(#000 35%,transparent);mask-image:linear-gradient(#000 35%,transparent)}
 .edge.b{bottom:0;height:calc(var(--safe-b) + 46px);background:linear-gradient(transparent,var(--edgeB,var(--pagebg)));
  -webkit-mask-image:linear-gradient(transparent,#000 65%);mask-image:linear-gradient(transparent,#000 65%)}
@@ -330,6 +330,8 @@ function addLayers(){
  map.addLayer({id:'v-dir',type:'symbol',source:'veh',filter:['>=',['get','be'],0],minzoom:13,maxzoom:M3D+.3,layout:{'icon-image':['concat','a-',['get','h']],'icon-rotate':['get','be'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-size':VI},paint:{'icon-opacity':op(1,0)}});
  map.addLayer({id:'v',type:'circle',source:'veh',paint:{'circle-color':['case',['boolean',['get','old'],false],dark?'#0c1115':'#ffffff',['boolean',['get','mt'],false],dark?'#0c1115':'#ffffff',['get','c']],'circle-radius':VR,'circle-stroke-width':['interpolate',['linear'],['zoom'],10,['case',['boolean',['get','mt'],false],2,1],15,['case',['boolean',['get','mt'],false],3.5,2]],'circle-stroke-color':['case',['boolean',['get','old'],false],['get','c'],['boolean',['get','mt'],false],['get','c'],dark?'#0c1115':'#ffffff'],'circle-pitch-alignment':'viewport','circle-opacity':op(1,0),'circle-stroke-opacity':op(1,0)}});
  map.addLayer({id:'v-sel',type:'circle',source:'veh',filter:['==',['get','id'],''],paint:{'circle-color':'rgba(0,0,0,0)','circle-radius':['interpolate',['linear'],['zoom'],10,9,15,15,18,40],'circle-stroke-width':2.5,'circle-stroke-color':dark?'#eef2f5':'#11161a','circle-pitch-alignment':'map'}});
+ if(!map.getSource('wins'))map.addSource('wins',{type:'geojson',data:{type:'FeatureCollection',features:[]},maxzoom:17});
+ map.addLayer({id:'b3d-win',type:'fill-extrusion',source:'wins',minzoom:15,layout:{visibility:'none'},paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-vertical-gradient':false,'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],15,0,15.6,1]}});
  map.addSource('shadows',{type:'image',url:shUrl||EMPTY_PNG,coordinates:shBox});
  map.addLayer({id:'shadows',type:'raster',source:'shadows',minzoom:14,paint:{'raster-opacity':0,'raster-fade-duration':0,'raster-resampling':'linear'}},'b3d');   // building shadows on the ground (computed below)
  map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
@@ -340,8 +342,8 @@ function addLayers(){
 map.on('load',()=>{addLayers();ready=true;start()});
 if(matchMedia('(pointer:coarse)').matches){let due=true;const R=document.documentElement.style;map.on('moveend',()=>{due=true});setInterval(()=>{due=true},2000);
  map.on('render',()=>{if(!due)return;due=false;try{const c=map.getCanvas(),gl=c.getContext('webgl2')||c.getContext('webgl'),W=c.width,H=c.height,px=new Uint8Array(W*4);
-  const row=y=>{gl.readPixels(0,y,W,1,gl.RGBA,gl.UNSIGNED_BYTE,px);let r=0,g=0,b=0,n=0;for(let i=0;i<W*4;i+=16){r+=px[i];g+=px[i+1];b+=px[i+2];n++}return `rgb(${r/n|0},${g/n|0},${b/n|0})`};
-  R.setProperty('--edgeT',row(H-2));R.setProperty('--edgeB',row(1))}catch(e){}})}
+  const row=y=>{gl.readPixels(0,y,W,1,gl.RGBA,gl.UNSIGNED_BYTE,px);let r=0,g=0,b=0,a=0,n=0;for(let i=0;i<W*4;i+=16){r+=px[i];g+=px[i+1];b+=px[i+2];a+=px[i+3];n++}return a/n<200?null:`rgb(${r/n|0},${g/n|0},${b/n|0})`};   // an unreadable frame gives nothing, not black
+  const t=row(H-2),b=row(1);if(t){R.setProperty('--edgeT',t);R.backgroundColor=t}if(b)R.setProperty('--edgeB',b)}catch(e){}})}   // the page colour too: Safari falls back to it for the top bar
 // Switching theme swaps the base map; our sources and layers are rebuilt on the new style.
 function applyTheme(){setRootTheme();const d=wantDark();drawThemeIcon();if(d===dark)return;dark=d;GLASS=dark?'#0b1216':'#22303a';for(const k in PARTS)delete PARTS[k];
  if(!ready)return;ready=false;map.setStyle(styleUrl(),{diff:false});
@@ -676,7 +678,7 @@ function applySun(){if(!map.getLayer('b3d'))return;const s=sunPos(simNow()),a=s.
 // white, and its direction alone makes sunlit walls bright and the far walls grey (a coloured light turned grey walls brown).
 let bldKey='';const BLD={light:['#eceef0','#cfd3d7'],dark:['#252d34','#3a4650']};
 function tintBuildings(col,amt){if(!map.getLayer('b3d'))return;const t=[1,3,5].map(i=>parseInt(col.slice(i,i+2),16)),bc=BLD[dark?'dark':'light'].map(c=>amt>.002?tintVal(c,t,amt):c);
- const k=bc.join();if(k===bldKey)return;bldKey=k;map.setPaintProperty('b3d','fill-extrusion-color',['interpolate',['linear'],['coalesce',['get','render_height'],8],0,bc[0],60,bc[1]])}
+ if(isNight)bc.splice(0,2,'#161a20','#1e242b');const k=bc.join();if(k===bldKey)return;bldKey=k;map.setPaintProperty('b3d','fill-extrusion-color',['interpolate',['linear'],['coalesce',['get','render_height'],8],0,bc[0],60,bc[1]])}
 // ---- base-map tint: every colour in the map style is blended a little toward the light's colour ----
 let BASE=null,tintNow='';const cctx=document.createElement('canvas').getContext('2d');
 function pc(str){cctx.fillStyle='#010203';cctx.fillStyle=str;const v=cctx.fillStyle;if(v==='#010203'&&!/^#0?10?20?3$/i.test(str))return null;
@@ -693,7 +695,7 @@ function tintMap(col,amt){const key=col+amt.toFixed(3);if(key===tintNow)return;t
 function pageBg(){const st=map.getStyle();const bg=st&&st.layers.find(l=>l.type==='background');let c=bg&&map.getPaintProperty(bg.id,'background-color');
  if(c&&typeof c==='object'&&'r' in c)c=`rgb(${Math.round(c.r*255)},${Math.round(c.g*255)},${Math.round(c.b*255)})`;
  if(typeof c!=='string')c=dark?'#0e1216':'#f2f3f0';document.documentElement.style.backgroundColor=c;document.documentElement.style.setProperty('--pagebg',c);const m=document.getElementById('themeColor');if(m)m.content=c}
-const OURS=new Set(['b3d','b3d-roof','n-spill','n-street','shadows','routes','r-net','r-metro','r-focus','v-glow','v','v-sel','v-dir','v-lab','sat']);
+const OURS=new Set(['b3d','b3d-win','b3d-roof','n-spill','n-street','shadows','routes','r-net','r-metro','r-focus','v-glow','v','v-sel','v-dir','v-lab','sat']);
 // ---- shadows: each building's footprint is pushed away from the sun by height ÷ tan(sun altitude). Its exact shadow is the
 // footprint at its base, the footprint at its roof, and every wall swept between the two. All shadows are painted in one colour
 // onto one image laid on the ground under the 3D buildings, so overlapping shadows don't darken each other, and the edges are
@@ -738,26 +740,37 @@ function shadowGeo(soft){const src=map.getSource('shadows');if(!src||!src.update
 map.on('moveend',()=>shadowsSoon(true));
 map.on('sourcedata',e=>{if(e.sourceId==='openmaptiles'&&e.isSourceLoaded&&e.tile)shadowsSoon()});
 $('bld').addEventListener('change',shadowsSoon);
-// Lit windows. Each image is a facade of 8 × 8 windows drawn at one zoom level so that a window bay is about 3.4 m wide and
-// one storey high whatever the zoom (the map draws patterns at a fixed screen size per zoom level and blends between levels).
-// Four facades with more or fewer rooms lit: mostly warm home light, some cool office white, a few blue screens.
-const WINZ=[14,15,16,17,18,19];
-function winImg(v,z){const sp=8*2**(z-16),n=8,S=sp*n,c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');
- g.fillStyle='#14171c';g.fillRect(0,0,S,S);let x=(v+1)*48271+z*7;const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
- const lit=[.16,.3,.44,.6][v],ww=Math.max(2,Math.round(sp*.46)),wh=Math.max(2,Math.round(sp*.52));
- for(let r=0;r<n;r++)for(let k=0;k<n;k++){const x0=k*sp+Math.round((sp-ww)/2),y0=r*sp+Math.round(sp*.2);
-  if(rnd()<lit){const t=rnd(),b=.7+.3*rnd(),base=t<.66?[255,201,120]:t<.9?[238,242,255]:[140,180,255];
-   const f=a=>`rgb(${base.map(c=>Math.round(c*a)).join(',')})`;g.fillStyle=f(b*.62);g.fillRect(x0,y0,ww,wh);
-   const i=Math.max(1,Math.round(sp/16)),part=rnd()<.3?Math.round(wh*.45):0;g.fillStyle=f(b);g.fillRect(x0+i,y0+i+part,ww-2*i,wh-2*i-part)}
-  else{g.fillStyle=rnd()<.5?'#1d232c':'#191e25';g.fillRect(x0,y0,ww,wh)}}
- return g.getImageData(0,0,S,S)}
 function nightLights(on){if(!map.getLayer('b3d')||on===isNight&&map.getLayer('b3d-roof')&&(map.getLayoutProperty('b3d-roof','visibility')==='visible')===on)return;isNight=on;
  const vis=on?'visible':'none';['b3d-roof','n-spill','n-street','v-glow'].forEach(l=>map.getLayer(l)&&map.setLayoutProperty(l,'visibility',vis));
- if(on){for(let v=0;v<4;v++)for(const z of WINZ)if(!map.hasImage(`w${v}-${z}`))map.addImage(`w${v}-${z}`,winImg(v,z),{pixelRatio:2});
-  const V=['to-string',['%',['round',['*',['coalesce',['get','render_height'],8],13]],4]],img=z=>['concat','w',V,'-'+z];
-  map.setPaintProperty('b3d','fill-extrusion-pattern',['step',['zoom'],img(14),15,img(15),16,img(16),17,img(17),18,img(18),19,img(19)]);
-  map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',false);map.setPaintProperty('b3d','fill-extrusion-opacity',1)}
- else{map.setPaintProperty('b3d','fill-extrusion-pattern',undefined);map.setPaintProperty('b3d','fill-extrusion-vertical-gradient',true);map.setPaintProperty('b3d','fill-extrusion-opacity',SAT?(dark?.8:.78):1)}}
+ if(map.getLayer('b3d-win'))map.setLayoutProperty('b3d-win','visibility',vis);bldKey='';applySun();winsSoon()}
+// Lit windows are real shapes, not a texture: small panes standing a hand's width proud of each wall, one row per storey
+// (3.2 m) and one bay every 3.4 m along it, so they stay the same size on the building however far you zoom. Which panes are lit
+// is fixed per building (a hash of its position), so the same rooms stay lit as you move: mostly warm home light, some cool
+// office white, a few blue screens. Only lit panes are drawn; they are worked out for the buildings round the view when the map stops.
+let winT=0;function winsSoon(){clearTimeout(winT);winT=setTimeout(winGeo,150)}
+function winGeo(){const src=map.getSource('wins');if(!src)return;const out=[];
+ if(isNight&&map.getZoom()>=15&&$('bld').checked){const c=map.getCenter(),b=map.getBounds(),kx=111320*Math.cos(c.lat*RAD),ky=110540,pad=.002,
+   W=b.getWest()-pad,E=b.getEast()+pad,S=b.getSouth()-pad,N=b.getNorth()+pad,seen=new Set(),Z=2**14,MAX=40000;
+  const onTileEdge=(a,q)=>{const ax=(a[0]+180)/360*Z,qx=(q[0]+180)/360*Z,ay=(1-Math.log(Math.tan(Math.PI/4+a[1]*RAD/2))/Math.PI)/2*Z,qy=(1-Math.log(Math.tan(Math.PI/4+q[1]*RAD/2))/Math.PI)/2*Z,
+    near=v=>{const f=v-Math.floor(v);return f<.03||f>.97};return (Math.abs(ax-qx)<1e-7&&near(ax))||(Math.abs(ay-qy)<1e-7&&near(ay))};   // tile cut lines are not walls
+  const hash=(x,y)=>{let h=Math.imul(x|0,73856093)^Math.imul(y|0,19349663);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296};
+  const feats=map.querySourceFeatures('openmaptiles',{sourceLayer:'building'});
+  for(const f of feats){if(out.length>MAX)break;const g=f.geometry;if(!g)continue;const rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(p=>p[0]):[];
+   const h=+(f.properties.render_height??8)||8,h0=+(f.properties.render_min_height??0)||0;if(h-h0<4)continue;
+   for(const r of rings){if(!r||r.length<4)continue;const r0=r[0];if(r0[0]<W||r0[0]>E||r0[1]<S||r0[1]>N)continue;
+    const key=Math.round(r0[0]*1e6)+':'+Math.round(r0[1]*1e6)+':'+r.length;if(seen.has(key))continue;seen.add(key);
+    let area=0;for(let i=0;i<r.length-1;i++)area+=r[i][0]*r[i+1][1]-r[i+1][0]*r[i][1];const sgn=area>0?1:-1;   // which side of each wall is outside
+    const floors=Math.max(1,Math.floor((h-h0-.6)/3.2));
+    for(let i=0;i<r.length-1;i++){const a=r[i],q=r[i+1];if(onTileEdge(a,q))continue;const dx=(q[0]-a[0])*kx,dy=(q[1]-a[1])*ky,L=Math.hypot(dx,dy),n=Math.floor(L/3.4);if(n<1)continue;
+     const ux=dx/L,uy=dy/L,nx=uy*sgn,ny=-ux*sgn,gap=(L-n*3.4)/2;   // outward normal
+     const P=(t,o)=>[a[0]+(ux*t+nx*o)/kx,a[1]+(uy*t+ny*o)/ky];
+     for(let k=0;k<n;k++){const t0=gap+k*3.4+1,t1=t0+1.4,m=P(t0+.7,0),gx=Math.round(m[0]*kx*2),gy=Math.round(m[1]*ky*2),   // the pane's own place, to half a metre
+       lit=.1+.32*hash(Math.round(m[0]*kx/60),Math.round(m[1]*ky/60));   // how lit a block is varies by neighbourhood patch
+      for(let fl=0;fl<floors;fl++){const r1=hash(gx+fl*7919,gy-fl*104729);if(r1>lit)continue;   // the same panes stay lit whatever the zoom or tile
+       const r2=hash(gy+fl,gx-fl*31),col=r2<.66?[255,201,120]:r2<.9?[238,242,255]:[140,180,255],br=.72+.28*hash(gx*3+fl,gy*5),bs=h0+fl*3.2+.95;
+       out.push({type:'Feature',properties:{b:bs,t:bs+1.55,c:`rgb(${col.map(v=>Math.round(v*br)).join(',')})`},geometry:{type:'Polygon',coordinates:[[P(t0,-.06),P(t1,-.06),P(t1,.1),P(t0,.1),P(t0,-.06)]]}})}}}}}}
+ src.setData({type:'FeatureCollection',features:out})}
+map.on('moveend',winsSoon);map.on('sourcedata',e=>{if(isNight&&e.sourceId==='openmaptiles'&&e.isSourceLoaded&&e.tile)winsSoon()});$('bld').addEventListener('change',winsSoon);
 // Live weather for Bucharest from Open-Meteo (free, no key), every 10 minutes; rain and snow are drawn over the map.
 const WMO={0:'clear',1:'mostly clear',2:'partly cloudy',3:'overcast',45:'fog',48:'fog',51:'light drizzle',53:'drizzle',55:'heavy drizzle',56:'freezing drizzle',57:'freezing drizzle',61:'light rain',63:'rain',65:'heavy rain',66:'freezing rain',67:'freezing rain',71:'light snow',73:'snow',75:'heavy snow',77:'snow grains',80:'rain showers',81:'rain showers',82:'heavy showers',85:'snow showers',86:'snow showers',95:'thunderstorm',96:'thunderstorm',99:'thunderstorm'};
 async function getWeather(){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=44.43&longitude=26.10&current=temperature_2m,precipitation,rain,showers,snowfall,cloud_cover,weather_code,wind_speed_10m,wind_direction_10m&timezone=Europe%2FBucharest');
