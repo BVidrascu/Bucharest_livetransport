@@ -129,19 +129,6 @@ svg{display:block}
  .sheet{max-height:calc(100dvh - 92px - var(--safe-b) - var(--safe-t))}.card{max-height:calc(100dvh - 92px - var(--safe-b) - var(--safe-t))}
  .credits{white-space:nowrap}
 }
-/* phones: the map dissolves into the page colour at the top and bottom edges, where Safari's status bar and toolbar sit */
-/* iPhone Safari paints its status bar and toolbar itself, in one colour taken from a fixed element at each screen edge; a page
-   cannot draw under them. So the .tint strips hand Safari the map's own colour at that edge (sampled from the map every few
-   seconds), and the .edge bands blur and fade the map into that colour, so the bars read as the map running on, out of focus. */
-.edge{position:fixed;left:0;right:0;pointer-events:none;z-index:1;display:none;-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
-.edge.t{top:10px;height:calc(var(--safe-t) + 40px);background:linear-gradient(var(--edgeT,var(--pagebg)),transparent);
- -webkit-mask-image:linear-gradient(#000 35%,transparent);mask-image:linear-gradient(#000 35%,transparent)}
-.edge.b{bottom:0;height:calc(var(--safe-b) + 46px);background:linear-gradient(transparent,var(--edgeB,var(--pagebg)));
- -webkit-mask-image:linear-gradient(transparent,#000 65%);mask-image:linear-gradient(transparent,#000 65%)}
-.tint{position:fixed;left:0;right:0;height:12px;z-index:10;pointer-events:none;display:none}
-.tint.t{top:0;height:10px;background-color:var(--edgeT,var(--pagebg))}   /* the top strip must sit inside the page (at -8px Safari ignored it and fell back to the blurred band) */.tint.b{bottom:-8px;background-color:var(--edgeB,var(--pagebg))}
-@media(pointer:coarse){.edge{display:block}}
-@supports(-webkit-touch-callout:none){.tint{display:block}}
 /* touch screens: larger targets where there is room */
 @media(pointer:coarse){.seg button{height:34px}.card .x{width:36px;height:36px}.act{height:40px}.tsec .now{height:32px;padding:0 12px}}
 @media(prefers-reduced-motion:reduce){.live .dot{animation:none}.sheet{transition:none}}
@@ -190,7 +177,6 @@ svg{display:block}
  <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
 </div>
 <canvas id="wx" aria-hidden="true"></canvas>
-<div class="edge t" aria-hidden="true"></div><div class="edge b" aria-hidden="true"></div><div class="tint t" aria-hidden="true"></div><div class="tint b" aria-hidden="true"></div>
 <div class="credits" id="credits"></div>
 <div class="glass card" id="card" role="dialog" aria-live="polite"></div>
 <div class="glass tip" id="tip"></div>
@@ -340,10 +326,6 @@ function addLayers(){
  BASE=null;tintNow='';bldKey='';winKey='';applySun();credits();shadowsSoon();
  }
 map.on('load',()=>{addLayers();ready=true;start()});
-if(matchMedia('(pointer:coarse)').matches){let due=true;const R=document.documentElement.style;map.on('moveend',()=>{due=true});setInterval(()=>{due=true},2000);
- map.on('render',()=>{if(!due)return;due=false;try{const c=map.getCanvas(),gl=c.getContext('webgl2')||c.getContext('webgl'),W=c.width,H=c.height,px=new Uint8Array(W*4);
-  const row=y=>{gl.readPixels(0,y,W,1,gl.RGBA,gl.UNSIGNED_BYTE,px);let r=0,g=0,b=0,a=0,n=0;for(let i=0;i<W*4;i+=16){r+=px[i];g+=px[i+1];b+=px[i+2];a+=px[i+3];n++}return a/n<200?null:`rgb(${r/n|0},${g/n|0},${b/n|0})`};   // an unreadable frame gives nothing, not black
-  const t=row(H-2),b=row(1);if(t){R.setProperty('--edgeT',t);R.backgroundColor=t}if(b)R.setProperty('--edgeB',b)}catch(e){}})}   // the page colour too: Safari falls back to it for the top bar
 // Switching theme swaps the base map; our sources and layers are rebuilt on the new style.
 function applyTheme(){setRootTheme();const d=wantDark();drawThemeIcon();if(d===dark)return;dark=d;GLASS=dark?'#0b1216':'#22303a';for(const k in PARTS)delete PARTS[k];
  if(!ready)return;ready=false;map.setStyle(styleUrl(),{diff:false});
