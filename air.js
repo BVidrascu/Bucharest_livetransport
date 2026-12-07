@@ -1,0 +1,206 @@
+// Bucharest Live: air quality layer (trial, pollution/ page).
+// Loaded after the main script by pollution/index.html, which hands over window.AIR_HOOK = {map, isDark, select, closeSheets, esc}
+// and calls window.airLayers() at the end of addLayers() (so the layer is rebuilt whenever the theme swaps the base map).
+//
+// Measured data only. Sensor.Community citizen sensors: PM2.5 / PM10 averaged over the last 5 minutes, re-read every 5 minutes.
+//   https://data.sensor.community/airrohr/v1/filter/area=lat,lon,km   (data: ODbL)
+// The ground is coloured only around sensors (fading out within about 2 km); where nothing is measured the map stays as it is.
+// Colour bands: the European Environment Agency's European Air Quality Index, revised bands (WHO 2021 guidelines).
+(function(){
+'use strict';
+const H=window.AIR_HOOK;if(!H)return;
+const map=H.map,esc=H.esc||(s=>String(s??''));
+const $=id=>document.getElementById(id);
+
+// ---------------- bands and colours ----------------
+const NAMES=['Good','Fair','Moderate','Poor','Very poor','Extremely poor'];
+const COLS=['#50F0E6','#50CCAA','#F0E641','#FF5050','#960032','#7D2181'];   // EEA index colours
+const INK=['#0c2a28','#0c2a22','#2e2a05','#fff','#fff','#fff'];               // readable text on each colour
+// upper limits of Good, Fair, Moderate, Poor, Very poor (µg/m³, hourly); above the last is Extremely poor
+const P={pm25:{name:'PM2.5',b:[5,15,50,90,140],top:200},pm10:{name:'PM10',b:[15,45,120,195,270],top:360}};
+const VIEWS=['index','pm25','pm10'];
+// Continuous level 0…6: the integer part is the band, the fraction the position inside it. The EEA bands use whole numbers
+// (PM2.5 0–5 is Good, 6–15 Fair), so each limit sits half a unit up.
+function level(k,c){if(c==null||!isFinite(c))return null;const b=P[k].b,e=[0,...b.map(x=>x+.5),P[k].top];c=Math.max(0,c);
+ for(let i=0;i<6;i++)if(c<e[i+1])return i+(c-e[i])/(e[i+1]-e[i]);return 5.999}
+const band=L=>L==null?null:Math.min(5,Math.floor(L));
+const RGB=COLS.map(h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)));
+function colAt(L){const x=Math.max(0,Math.min(5,L-.5)),i=Math.min(4,Math.floor(x)),f=x-i;return RGB[i].map((v,j)=>v+(RGB[i+1][j]-v)*f)}   // smooth between band centres
+const fmt=v=>v==null?'–':v<10?v.toFixed(1):String(Math.round(v));
+const rangeTxt=(k,i)=>{const b=P[k].b;return i===0?'0–'+b[0]:i===5?'>'+b[4]:(b[i-1]+1)+'–'+b[i]};
+const siteLevel=s=>view==='index'?Math.max(level('pm25',s.pm25)??-1,level('pm10',s.pm10)??-1):level(view,s[view]);
+
+// ---------------- area ----------------
+const CEN=[26.1025,44.437];                        // city centre (same as the main map's "whole city" view)
+const BOX=[25.92,44.30,26.32,44.58];               // area the ground colour can cover: Bucharest and the ring road
+const KMX=111.32*Math.cos(44.44*Math.PI/180),KMY=110.57;
+const SIG=.9;                                       // km: how far a sensor's colour reaches (fully up to ~0.6 km, gone by ~2.2 km)
+
+// ---------------- state ----------------
+let on=true;try{on=localStorage.getItem('air')!=='off'}catch(e){}
+let view='index';try{const v=localStorage.getItem('airView');if(VIEWS.includes(v))view=v}catch(e){}
+let S=[],Sat=0,Serr=false;   // sensor sites, time of last successful fetch, last fetch failed
+let fieldUrl=null,drawKey='',open=false,cardSite=null;
+
+// ---------------- data ----------------
+async function getSensors(){
+ try{const r=await fetch('https://data.sensor.community/airrohr/v1/filter/area='+CEN[1]+','+CEN[0]+',24');if(!r.ok)throw 0;const j=await r.json();
+  const by={};
+  for(const x of j){const L=x.location||{};if(L.indoor)continue;const lo=+L.longitude,la=+L.latitude;if(!(lo>BOX[0]&&lo<BOX[2]&&la>BOX[1]&&la<BOX[3]))continue;
+   const s=by[L.id]||(by[L.id]={id:L.id,lo,la,P2:[],P1:[],hum:[],temp:[],ts:0,types:new Set()});
+   const ty=x.sensor&&x.sensor.sensor_type?x.sensor.sensor_type.name:'';const t=Date.parse((x.timestamp||'').replace(' ','T')+'Z')||0;
+   for(const v of x.sensordatavalues||[]){const n=+v.value;if(!isFinite(n))continue;
+    if(v.value_type==='P2'||v.value_type==='P1'){s[v.value_type].push(n);s.types.add(ty);if(t>s.ts)s.ts=t}
+    else if(v.value_type==='humidity'&&n>0&&n<=100)s.hum.push(n);else if(v.value_type==='temperature'&&n>-40&&n<60)s.temp.push(n)}}
+  const avg=a=>a.length?a.reduce((p,q)=>p+q,0)/a.length:null;
+  let sites=Object.values(by).map(s=>({id:s.id,lo:s.lo,la:s.la,ts:s.ts,types:[...s.types].join(', '),pm25:avg(s.P2),pm10:avg(s.P1),hum:avg(s.hum),temp:avg(s.temp)}))
+   .filter(s=>s.pm25!=null||s.pm10!=null);
+  // A stuck or broken sensor can report absurd values; drop readings far above what the rest of the city sees.
+  for(const k of ['pm25','pm10']){const v=sites.map(s=>s[k]).filter(x=>x!=null).sort((a,b)=>a-b),m=v.length?v[v.length>>1]:0;
+   sites.forEach(s=>{if(s[k]!=null&&(s[k]<0||s[k]>=999||(v.length>=4&&s[k]>Math.max(4*m,m+60))))s[k]=null})}
+  sites=sites.filter(s=>s.pm25!=null||s.pm10!=null);
+  // Low-cost optical sensors count water droplets as particles: in fog or mist (relative humidity of 85 % or more) they read high.
+  sites.forEach(s=>{s.wet=s.hum!=null&&s.hum>=85});
+  S=sites;Sat=Date.now();Serr=false}
+ catch(e){Serr=true}
+ refresh()}
+// The city-wide figure: the median of the sensors (only fog-free ones when at least three are fog-free).
+function cityVal(k){const dry=S.filter(s=>s[k]!=null&&!s.wet),use=dry.length>=3?dry:S.filter(s=>s[k]!=null);if(!use.length)return {v:null,n:0};
+ const v=use.map(s=>s[k]).sort((a,b)=>a-b);return {v:v.length%2?v[v.length>>1]:(v[v.length/2-1]+v[v.length/2])/2,n:use.length}}
+function cityLevel(){if(view!=='index'){const c=cityVal(view);return {L:level(view,c.v),v:c.v,n:c.n,k:view}}
+ let best=null;for(const k of ['pm25','pm10']){const c=cityVal(k),L=level(k,c.v);if(L!=null&&(!best||L>best.L))best={L,v:c.v,n:c.n,k}}return best||{L:null,n:0}}
+
+// ---------------- ground colour: only around sensors ----------------
+// Each pixel takes a weighted average of the nearby sensors' levels (nearer counts more, fog readings a third as much) and is
+// as opaque as the nearest sensor is close: solid within ~0.6 km, gone by ~2.2 km. No sensor nearby, no colour.
+const GW=320,GH=288;
+function drawField(){
+ if(!map.getSource('air-field'))return;
+ const key=[view,Sat,on].join('|');if(key===drawKey)return;drawKey=key;
+ const c=document.createElement('canvas');c.width=GW;c.height=GH;const g=c.getContext('2d'),img=g.createImageData(GW,GH),d=img.data;
+ const pts=on?S.map(s=>({x:(s.lo-BOX[0])*KMX,y:(s.la-BOX[1])*KMY,L:siteLevel(s),q:s.wet?.33:1})).filter(p=>p.L!=null&&p.L>=0):[];
+ if(pts.length){
+  const my=la=>Math.log(Math.tan(Math.PI/4+la*Math.PI/360)),yT=my(BOX[3]),yB=my(BOX[1]),k2=1/(2*SIG*SIG);   // rows evenly spaced in Web Mercator, like the image on the map
+  for(let y=0;y<GH;y++){const la=(2*Math.atan(Math.exp(yT+(yB-yT)*(y+.5)/GH))-Math.PI/2)*180/Math.PI,py=(la-BOX[1])*KMY;
+   for(let x=0;x<GW;x++){const px=(BOX[2]-BOX[0])*KMX*(x+.5)/GW;let sw=0,sl=0,near=0;
+    for(const p of pts){const dx=px-p.x,dy=py-p.y,w=Math.exp(-(dx*dx+dy*dy)*k2);if(w>near)near=w;sw+=w*p.q;sl+=w*p.q*p.L}
+    if(near<.08)continue;const a=Math.min(1,(near-.08)/.55),i=(y*GW+x)*4,[r,gg,b]=colAt(sl/sw);
+    d[i]=r;d[i+1]=gg;d[i+2]=b;d[i+3]=Math.round(255*a*a*(3-2*a))}}}
+ g.putImageData(img,0,0);
+ c.toBlob(b=>{if(!b)return;const u=URL.createObjectURL(b),src=map.getSource('air-field');if(!src){URL.revokeObjectURL(u);return}
+  const old=fieldUrl;fieldUrl=u;src.updateImage({url:u,coordinates:fieldCoords});if(old)setTimeout(()=>URL.revokeObjectURL(old),2000)},'image/png')}
+const fieldCoords=[[BOX[0],BOX[3]],[BOX[2],BOX[3]],[BOX[2],BOX[1]],[BOX[0],BOX[1]]];
+const EMPTY='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+// ---------------- sensor badges ----------------
+function badgeImg(i,dark){const s=2,w=30,h=22,r=8,c=document.createElement('canvas');c.width=w*s;c.height=h*s;const g=c.getContext('2d');g.scale(s,s);
+ g.beginPath();g.roundRect(1.5,1.5,w-3,h-3,r);g.fillStyle=COLS[i];g.fill();g.lineWidth=2;g.strokeStyle=dark?'#0c1115':'#ffffff';g.stroke();
+ return {img:g.getImageData(0,0,w*s,h*s),opt:{pixelRatio:s,stretchX:[[r*s,(w-r)*s]],stretchY:[[r*s,(h-r)*s]],content:[6*s,3*s,(w-6)*s,(h-3)*s]}}}
+function sensorGeo(){const src=map.getSource('air-pts');if(!src)return;const k=view==='index'?'pm25':view;
+ src.setData({type:'FeatureCollection',features:on?S.map(s=>{const L=siteLevel(s);if(L==null||L<0)return null;const v=s[k]!=null?s[k]:s.pm10;
+  return {type:'Feature',properties:{id:s.id,t:fmt(v)+(s.wet?'*':''),b:band(L),ink:INK[band(L)],o:s.wet?.62:1,z:Math.round(L*100)},geometry:{type:'Point',coordinates:[s.lo,s.la]}}}).filter(Boolean):[]})}
+
+// ---------------- map layers (called from addLayers on every style load) ----------------
+window.airLayers=function(){
+ const dark=H.isDark();
+ for(let i=0;i<6;i++){const id='aq-'+i;if(map.hasImage(id))map.removeImage(id);const b=badgeImg(i,dark);map.addImage(id,b.img,b.opt)}
+ if(!map.getSource('air-field'))map.addSource('air-field',{type:'image',url:fieldUrl||EMPTY,coordinates:fieldCoords});
+ const below=map.getLayer('shadows')?'shadows':map.getLayer('b3d')?'b3d':undefined;   // under the building shadows and the buildings, so streets and parks take the colour
+ map.addLayer({id:'air-field',type:'raster',source:'air-field',layout:{visibility:on?'visible':'none'},
+  paint:{'raster-opacity':['interpolate',['linear'],['zoom'],10,dark?.48:.56,14,dark?.38:.46,17,dark?.26:.32],'raster-fade-duration':0,'raster-resampling':'linear'}},below);
+ if(!map.getSource('air-pts'))map.addSource('air-pts',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ map.addLayer({id:'air-val',type:'symbol',source:'air-pts',layout:{visibility:on?'visible':'none','symbol-sort-key':['get','z'],
+   'icon-image':['concat','aq-',['get','b']],'icon-text-fit':'both','icon-allow-overlap':true,'icon-ignore-placement':true,'text-allow-overlap':true,'text-ignore-placement':true,
+   'text-field':['get','t'],'text-font':['Noto Sans Bold'],'text-size':['interpolate',['linear'],['zoom'],10,11,15,13],'text-anchor':'center',
+   'icon-pitch-alignment':'viewport','text-pitch-alignment':'viewport'},
+  paint:{'text-color':['get','ink'],'icon-opacity':['get','o'],'text-opacity':['get','o']}});
+ drawKey='';drawField();sensorGeo()};
+window.AIR_CREDIT='Air: <a href="https://sensor.community/">Sensor.Community</a> (ODbL)';
+
+// ---------------- panel ----------------
+const css=document.createElement('style');css.textContent=`
+.aq{left:calc(16px + var(--safe-l));top:calc(120px + var(--safe-t));border-radius:22px;width:min(320px,calc(100vw - 96px - var(--safe-l) - var(--safe-r)));padding:0;overflow:hidden}
+.aq[hidden]{display:none}
+.aq .pill{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:8px 12px;text-align:left;font-size:14px}
+.aq .sq{width:14px;height:14px;border-radius:5px;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.aq .pill b{font-weight:650}.aq .pill .v{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.aq .chev{flex:none;transition:transform .2s;opacity:.6}.aq.open .chev{transform:rotate(180deg)}
+.aq .body{display:none;padding:0 14px 14px;max-height:calc(100dvh - 210px - var(--safe-t) - var(--safe-b));overflow-y:auto;overscroll-behavior:contain}
+.aq.open .body{display:block}
+.aq .big{display:flex;align-items:center;gap:12px;margin:10px 0}
+.aq .lvl{display:inline-grid;place-items:center;min-width:58px;height:40px;padding:0 10px;border-radius:12px;font:700 22px "Barlow Semi Condensed",system-ui;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.aq .big .t{font-weight:650;font-size:16px;line-height:1.2}.aq .big .s{font-size:12.5px;color:var(--mute)}
+.aq .scale{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;margin:8px 0 2px}
+.aq .scale span{height:8px;border-radius:2px}.aq .scale span.me{outline:2px solid var(--ink);outline-offset:1px}
+.aq .sl{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;font-size:10.5px;color:var(--mute);text-align:center;font-variant-numeric:tabular-nums}
+.aq .note{margin-top:10px}
+#aqCard .lvl{min-width:52px}
+#aqCard .warn{font-size:12.5px;margin:10px 0 0;padding:8px 10px;border-radius:12px;background:var(--press)}
+@media(max-width:700px){.aq{top:calc(106px + var(--safe-t))}.aq .pill{font-size:13px;min-height:40px}}
+@media(max-height:500px) and (orientation:landscape){.aq{top:calc(96px + var(--safe-t))}.aq .body{max-height:calc(100dvh - 150px - var(--safe-t) - var(--safe-b))}}`;
+document.head.appendChild(css);
+const box=document.createElement('div');box.className='glass aq';box.id='aq';box.setAttribute('role','region');box.setAttribute('aria-label','Air quality');
+box.innerHTML=`<button class="pill" id="aqPill" aria-expanded="false" aria-controls="aqBody"><span class="sq" id="aqSq"></span><b>Air</b><span class="v" id="aqV">loading…</span>
+ <svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+ <div class="body" id="aqBody"><div class="seg2" id="aqSeg" role="group" aria-label="Measure shown">${VIEWS.map(v=>`<button data-v="${v}" aria-pressed="${v===view}">${v==='index'?'Index':P[v].name}</button>`).join('')}</div>
+ <div id="aqMain"></div><p class="note" id="aqNote"></p></div>`;
+document.body.appendChild(box);
+const card=document.createElement('div');card.className='glass card';card.id='aqCard';card.setAttribute('role','dialog');card.setAttribute('aria-live','polite');document.body.appendChild(card);
+// Settings switch, next to the others
+const set=$('setSheet');if(set){const after=$('stale')&&$('stale').closest('label');const l=document.createElement('label');l.className='tog';l.innerHTML='Air quality<input type="checkbox" class="sw" id="airOn">';
+ after?after.after(l):set.appendChild(l);$('airOn').checked=on;$('airOn').onchange=e=>setOn(e.target.checked)}
+function setOn(v){on=v;try{localStorage.setItem('air',v?'on':'off')}catch(e){}box.hidden=!v;if(!v)closeCard();
+ ['air-field','air-val'].forEach(l=>{if(map.getLayer(l))map.setLayoutProperty(l,'visibility',v?'visible':'none')});refresh()}
+box.hidden=!on;
+function setOpen(v,remember=true){open=v;box.classList.toggle('open',open);$('aqPill').setAttribute('aria-expanded',String(open));if(remember)try{localStorage.setItem('airOpen',open?'1':'0')}catch(e){}renderPanel()}
+$('aqPill').onclick=()=>{setOpen(!open);if(open)requestAnimationFrame(()=>{if(clash()){H.closeSheets&&H.closeSheets();H.select&&H.select(null);closeCard()}})};
+// On small screens the open panel and the sheets or cards rising from the bottom can overlap: whichever was opened last stays.
+const hits=(a,b)=>a.width&&b.width&&a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
+const others=()=>['setSheet','linesSheet','card','aqCard'].map($).filter(el=>el&&(el.classList.contains('open')||el.style.display==='block'));
+const clash=()=>{const r=box.getBoundingClientRect();return others().some(el=>hits(r,el.getBoundingClientRect()))};
+{const mo=new MutationObserver(()=>{if(open)setTimeout(()=>{if(open&&clash())setOpen(false,false)},260)});
+ queueMicrotask(()=>['setSheet','linesSheet','card','aqCard'].forEach(id=>$(id)&&mo.observe($(id),{attributes:true,attributeFilter:['class','style']})))}
+try{if(localStorage.getItem('airOpen')==='1'){open=true;box.classList.add('open');$('aqPill').setAttribute('aria-expanded','true')}}catch(e){}
+$('aqSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;try{localStorage.setItem('airView',view)}catch(e){}
+ $('aqSeg').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));refresh()});
+
+const ago=t=>{const m=Math.max(0,Math.round((Date.now()-t)/60000));return m<1?'just now':m+' min ago'};
+function renderPanel(){
+ const c=cityLevel(),b=band(c.L);
+ $('aqSq').style.background=b==null?'var(--mute)':COLS[b];
+ $('aqV').textContent=b==null?(Serr?'no sensor data':Sat?'no sensors reporting':'loading…'):(view==='index'?NAMES[b]:P[view].name+' '+fmt(c.v)+' µg/m³ · '+NAMES[b]);
+ if(!open)return;
+ const head=b==null?`<p class="sub">${Serr?'Sensor data could not be loaded.':Sat?'No sensors are reporting right now.':'Waiting for data…'}</p>`:
+  `<div class="big"><span class="lvl" style="background:${COLS[b]};color:${INK[b]}">${view==='index'?(b+1)+'/6':fmt(c.v)}</span>
+  <div><div class="t">${NAMES[b]}${view==='index'?'':' · µg/m³'}</div><div class="s">Bucharest now${view==='index'?' · worst: '+P[c.k].name+' '+fmt(c.v)+' µg/m³':''}<br>median of ${c.n} citizen sensor${c.n===1?'':'s'}</div></div></div>`;
+ const scale=`<div class="scale">${COLS.map((x,i)=>`<span style="background:${x}" class="${i===b?'me':''}" title="${NAMES[i]}"></span>`).join('')}</div>
+  <div class="sl">${view==='index'?['Good','Fair','Mod.','Poor','V. poor','Extr.'].map(x=>`<span>${x}</span>`).join(''):COLS.map((x,i)=>`<span>${rangeTxt(view,i)}</span>`).join('')}</div>`;
+ $('aqMain').innerHTML=head+scale;
+ const nWet=S.filter(s=>s.wet).length;
+ $('aqNote').innerHTML=`${S.length} citizen sensor${S.length===1?'':'s'} (Sensor.Community), 5-minute averages${Sat?', updated '+ago(Sat):''}. Colour is drawn only within about 2 km of a sensor; elsewhere there is no data.${nWet?' * fog or mist: low-cost sensors read high.':''} Bands: European Air Quality Index (EEA).${Serr&&Sat?' <span class="err">Latest update failed.</span>':''}`}
+
+// ---------------- sensor card ----------------
+function closeCard(){card.style.display='none';cardSite=null}
+function openCard(id){const s=S.find(x=>x.id===id);if(!s){closeCard();return}cardSite=id;H.select&&H.select(null);
+ const b=band(Math.max(level('pm25',s.pm25)??-1,level('pm10',s.pm10)??-1));
+ const row=(n,k,v)=>v==null?'':`<dt>${n}</dt><dd>${fmt(v)} µg/m³ · ${NAMES[band(level(k,v))]}</dd>`;
+ card.innerHTML=`<div class="hd"><span class="lvl badge" style="background:${COLS[b]};color:${INK[b]}">${fmt(s.pm25??s.pm10)}</span><div><div class="to">Citizen sensor ${esc(s.id)}</div>
+  <div class="sub">${esc(s.types||'')}${s.ts?' · '+ago(s.ts):''}</div></div><button class="x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
+  <dl>${row('PM2.5','pm25',s.pm25)}${row('PM10','pm10',s.pm10)}${s.hum!=null?`<dt>Humidity</dt><dd>${Math.round(s.hum)} %</dd>`:''}${s.temp!=null?`<dt>Temperature</dt><dd>${s.temp.toFixed(1)} °C</dd>`:''}</dl>
+  ${s.wet?'<p class="warn">The air is very humid here. Low-cost particle sensors count fog and mist droplets as dust, so this reading is probably too high; it counts for less in the colour around it.</p>':''}
+  <p class="note" style="margin-top:10px">Volunteer-run sensor, not an official station; 5-minute average. <a href="https://maps.sensor.community/#15/${s.la.toFixed(4)}/${s.lo.toFixed(4)}" target="_blank" rel="noopener">Open on Sensor.Community</a></p>`;
+ card.style.display='block';card.querySelector('.x').onclick=closeCard}
+// Called first by the map's click handler: a sensor badge under the finger opens its card; anything else closes it.
+window.airClick=function(e){if(!on||!map.getLayer('air-val'))return false;const p=e.point;
+ const f=map.queryRenderedFeatures([[p.x-12,p.y-12],[p.x+12,p.y+12]],{layers:['air-val']});if(f.length){openCard(f[0].properties.id);return true}closeCard();return false};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCard()});
+// the vehicle card and the sensor card share a corner: opening a vehicle closes the sensor card
+new MutationObserver(()=>{const vc=$('card');if(vc&&vc.style.display==='block')closeCard()}).observe($('card'),{attributes:true,attributeFilter:['style']});
+map.on('mouseenter','air-val',()=>{map.getCanvas().style.cursor='pointer'});map.on('mouseleave','air-val',()=>{map.getCanvas().style.cursor=''});
+
+// ---------------- refresh loop ----------------
+function refresh(){drawField();sensorGeo();renderPanel()}
+getSensors();
+setInterval(getSensors,5*60e3);                                     // sensors: every 5 minutes
+setInterval(()=>{renderPanel();if(cardSite)openCard(cardSite)},60e3);  // keep "n min ago" current
+})();
