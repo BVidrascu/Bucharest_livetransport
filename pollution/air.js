@@ -5,8 +5,10 @@
 // Measured data only, from two networks:
 //  - Sensor.Community citizen sensors: PM2.5 / PM10, last 5 minutes, fetched straight from the browser every 5 minutes.
 //    https://data.sensor.community/airrohr/v1/filter/area=lat,lon,km   (ODbL)
-//  - uRADMonitor units: PM (corrected daily against the official stations by uRADMonitor), and NO2 / O3 where a unit has
-//    gas sensors. Read from the Cloudflare Worker's /air address (the Worker holds the uRADMonitor key and refreshes every
+//  - uRADMonitor units (about 200 active in Bucharest and Ilfov): PM (most corrected daily against the official stations by
+//    uRADMonitor), and NO2 / O3 where a unit has gas sensors. Their values arrive in µg/m³ already.
+//    Many gas sensors sit at one fixed value (on 7 Dec 2026, 99 of 120 ozone sensors read exactly 39.93 = 20 ppb), so gas
+//    readings that five or more units share exactly, and zeros, are left out as "not measuring". Read from the Cloudflare Worker's /air address (the Worker holds the uRADMonitor key and refreshes every
 //    20 minutes); if the Worker isn't set up yet, the page simply runs on Sensor.Community alone.   (CC BY 4.0)
 // The ground is coloured only around measuring points; where nothing is measured the map stays as it is.
 // Colour bands: the European Environment Agency's European Air Quality Index, revised bands (WHO 2021 guidelines).
@@ -31,8 +33,6 @@ const P={
  no2:{name:'NO₂',b:[10,25,60,100,150],top:220,sig:1.0},
  o3:{name:'O₃',b:[60,100,120,160,180],top:240,sig:2.0}};
 const KEYS=Object.keys(P);
-// Gas sensors report parts per billion; the EEA bands are in µg/m³ (conversion at 20 °C, 1013 hPa, as the EEA uses).
-const PPB={no2:1.913,o3:1.996};
 // Continuous level 0…6: the integer part is the band, the fraction the position inside it. The EEA bands use whole numbers
 // (PM2.5 0–5 is Good, 6–15 Fair), so each limit sits half a unit up.
 function level(k,c){if(c==null||!isFinite(c))return null;const b=P[k].b,e=[0,...b.map(x=>x+.5),P[k].top];c=Math.max(0,c);
@@ -80,17 +80,22 @@ async function getUrad(){
  if(!AIR_URL)return;
  try{const r=await fetch(AIR_URL);if(r.status===503){urOff=true;return}if(!r.ok)throw 0;const j=await r.json();urOff=false;
   const pick=(u,k)=>{const a=u.avg||{},l=u.last||{};for(const key of [k,...(k==='pm25'?['pm2_5','pm2.5']:[])]){if(a[key]!=null)return a[key];if(l[key]!=null)return l[key]}return null};
-  UR=(j.units||[]).map(u=>{const ppb=k=>{const v=pick(u,k);return v==null?null:v*PPB[k]};
+  UR=(j.units||[]).map(u=>{
    const s={id:'u'+u.id,num:u.id,src:'urad',lo:+u.lo,la:+u.la,ts:u.ts?u.ts*1000:0,types:'uRADMonitor'+(u.type!=null?' (type '+u.type+')':''),
-    pm25:pick(u,'pm25'),pm10:pick(u,'pm10'),no2:ppb('no2'),o3:ppb('o3'),hum:pick(u,'humidity'),temp:pick(u,'temperature'),
+    pm25:pick(u,'pm25'),pm10:pick(u,'pm10'),no2:pick(u,'no2'),o3:pick(u,'o3'),hum:pick(u,'humidity'),temp:pick(u,'temperature'),
     corrected:!!(u.corrected&&(Array.isArray(u.corrected)?u.corrected.length:true)),wet:false};
    return s}).filter(s=>s.lo>BOX[0]&&s.lo<BOX[2]&&s.la>BOX[1]&&s.la<BOX[3]&&KEYS.some(k=>s[k]!=null));
+  // A value that five or more gas sensors report exactly is a sensor sitting at a fixed reading, not a measurement.
+  for(const k of ['no2','o3']){const c={};UR.forEach(s=>{if(s[k]!=null){const r=s[k].toFixed(2);c[r]=(c[r]||0)+1}});
+   UR.forEach(s=>{if(s[k]!=null&&c[s[k].toFixed(2)]>=5){s[k]=null;s.stuck=true}})}
   urAt=(j.t||0)*1000||Date.now();urErr=false}
  catch(e){urErr=true}
  combine()}
 // Merge both networks, then drop readings far above what the rest of the city sees (a stuck or broken sensor).
 function combine(){
  const all=[...SC,...UR].map(s=>({...s}));
+ // an exact zero outdoors is a sensor not measuring, not clean air
+ all.forEach(s=>{for(const k of KEYS)if(s[k]===0)s[k]=null});
  for(const k of KEYS){const v=all.map(s=>s[k]).filter(x=>x!=null).sort((a,b)=>a-b),m=v.length?v[v.length>>1]:0;
   all.forEach(s=>{if(s[k]!=null&&(s[k]<0||s[k]>=999||(v.length>=4&&s[k]>Math.max(4*m,m+60))))s[k]=null})}
  S=all.filter(s=>KEYS.some(k=>s[k]!=null));
@@ -225,6 +230,7 @@ function renderPanel(){
   km=view==='index'?'about 4 km':view==='no2'?'about 2 km':view==='o3'?'about 4.5 km':'about 4 km';
  $('aqNote').innerHTML=`<span class="key" style="border-radius:4px"></span>${nSC} Sensor.Community citizen sensor${nSC===1?'':'s'} (5-minute averages${scAt?', updated '+ago(scAt):''})`+
   (nUR?`<br><span class="key" style="border-radius:1px"></span>${nUR} uRADMonitor unit${nUR===1?'':'s'} (particles corrected daily against official stations${urAt?', updated '+ago(urAt):''})`:'')+
+  ((view==='no2'||view==='o3')&&UR.some(u=>u.stuck)?`<br>Gas sensors stuck at one fixed value are left out.`:'')+
   `<br>Colour is drawn only within ${km} of a measuring point; elsewhere there is no data.${nWet?' * fog or mist: low-cost sensors read high.':''} Bands: European Air Quality Index (EEA).`+
   (scErr&&scAt?' <span class="err">Latest Sensor.Community update failed.</span>':'')+(urErr&&urAt?' <span class="err">Latest uRADMonitor update failed.</span>':'')}
 
@@ -238,7 +244,7 @@ function openCard(id){const s=S.find(x=>x.id===id);if(!s){closeCard();return}car
   <div class="sub">${esc(s.types||'')}${s.ts?' · '+ago(s.ts):''}</div></div><button class="x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
   <dl>${KEYS.map(row).join('')}${s.hum!=null?`<dt>Humidity</dt><dd>${Math.round(s.hum)} %</dd>`:''}${s.temp!=null?`<dt>Temperature</dt><dd>${s.temp.toFixed(1)} °C</dd>`:''}</dl>
   ${s.wet?'<p class="warn">The air is very humid here. Low-cost particle sensors count fog and mist droplets as dust, so this reading is probably too high; it counts for less in the colour around it.</p>':''}
-  <p class="note" style="margin-top:10px">${ur?`Low-cost sensor unit, not an official station.${s.corrected?' Particle values corrected by uRADMonitor against the official reference stations.':''}${s.no2!=null||s.o3!=null?' Gas readings are converted from ppb.':''} Air quality data: uRADMonitor (<a href="https://www.uradmonitor.com" target="_blank" rel="noopener">uradmonitor.com</a>), CC BY 4.0.`
+  <p class="note" style="margin-top:10px">${ur?`Low-cost sensor unit, not an official station.${s.corrected?' Particle values corrected by uRADMonitor against the official reference stations.':''}${s.no2!=null||s.o3!=null?' Gas readings come from low-cost electrochemical sensors.':''} Air quality data: uRADMonitor (<a href="https://www.uradmonitor.com" target="_blank" rel="noopener">uradmonitor.com</a>), CC BY 4.0.`
    :`Volunteer-run sensor, not an official station; 5-minute average. <a href="https://maps.sensor.community/#15/${s.la.toFixed(4)}/${s.lo.toFixed(4)}" target="_blank" rel="noopener">Open on Sensor.Community</a>`}</p>`;
  card.style.display='block';card.querySelector('.x').onclick=closeCard}
 // Called first by the map's click handler: a badge under the finger opens its card; anything else closes it.
