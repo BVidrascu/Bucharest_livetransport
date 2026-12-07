@@ -25,7 +25,9 @@ const NAMES=['Good','Fair','Moderate','Poor','Very poor','Extremely poor'];
 const COLS=['#50F0E6','#50CCAA','#F0E641','#FF5050','#960032','#7D2181'];   // EEA index colours
 const INK=['#0c2a28','#0c2a22','#2e2a05','#fff','#fff','#fff'];               // readable text on each colour
 // upper limits of Good, Fair, Moderate, Poor, Very poor (µg/m³, hourly); above the last is Extremely poor.
-// sig: how far (km) a measuring point colours the ground. Particles and ozone are fairly even over a few km;
+// sig: the largest reach (km) a measuring point's colour may have; an isolated point gets this. Where points are dense, each
+// point's reach shrinks to about half the distance to its second-nearest neighbour (never below SIG_MIN), so neighbouring
+// readings stay visible side by side instead of blending into one wash. Particles and ozone are fairly even over a few km;
 // NO2 changes street by street, so its points get smaller areas.
 const P={
  pm25:{name:'PM2.5',b:[5,15,50,90,140],top:200,sig:1.7},
@@ -97,7 +99,11 @@ function combine(){
  // an exact zero outdoors is a sensor not measuring, not clean air
  all.forEach(s=>{for(const k of KEYS)if(s[k]===0)s[k]=null});
  for(const k of KEYS){const v=all.map(s=>s[k]).filter(x=>x!=null).sort((a,b)=>a-b),m=v.length?v[v.length>>1]:0;
-  all.forEach(s=>{if(s[k]!=null&&(s[k]<0||s[k]>=999||(v.length>=4&&s[k]>Math.max(4*m,m+60))))s[k]=null})}
+  all.forEach(s=>{if(s[k]!=null&&(s[k]<0||s[k]>=999||(v.length>=4&&s[k]>Math.max(4*m,m+60))))s[k]=null});
+  // Cheap gas sensors also spike: drop a gas reading more than 5 median absolute deviations above the median (particles keep
+  // their looser rule above, since a local smoke plume is real and worth seeing).
+  if((k==='no2'||k==='o3')&&v.length>=6){const mad=[...v.map(x=>Math.abs(x-m))].sort((a,b)=>a-b)[v.length>>1]||1;
+   all.forEach(s=>{if(s[k]!=null&&s[k]>m+5*mad)s[k]=null})}}
  S=all.filter(s=>KEYS.some(k=>s[k]!=null));
  if(view!=='index'&&!views().includes(view)&&(scAt||urAt))view='index';
  renderSeg();refresh()}
@@ -108,21 +114,34 @@ function cityLevel(){if(view!=='index'){const c=cityVal(view);return {L:level(vi
  let best=null;for(const k of KEYS){const c=cityVal(k),L=level(k,c.v);if(L!=null&&(!best||L>best.L))best={L,v:c.v,n:c.n,k}}return best||{L:null,n:0}}
 
 // ---------------- ground colour: only around measuring points ----------------
-// Each pixel takes a weighted average of the nearby points' levels (nearer counts more, fog readings a third as much) and is
-// as opaque as the nearest point is close: solid within about one "sig", gone by about 2.3 sig. No point nearby, no colour.
-const GW=320,GH=288;
+// Sensors within 150 m of each other count as one place: its position is their mean and its level their median, so a single
+// odd sensor among several neighbours (e.g. 132 next to 64 and 28) doesn't set the colour.
+const MERGE=.15;
+function places(){
+ const pts=S.map(s=>({s,x:(s.lo-BOX[0])*KMX,y:(s.la-BOX[1])*KMY,L:siteLevel(s),q:s.wet?.33:1})).filter(p=>p.L!=null&&p.L>=0),out=[],used=new Set();
+ for(const p of pts){if(used.has(p))continue;const m=pts.filter(q=>!used.has(q)&&Math.hypot(q.x-p.x,q.y-p.y)<MERGE);m.forEach(q=>used.add(q));
+  const Ls=m.map(q=>q.L).sort((a,b)=>a-b),med=Ls.length%2?Ls[Ls.length>>1]:(Ls[Ls.length/2-1]+Ls[Ls.length/2])/2;
+  out.push({x:m.reduce((t,q)=>t+q.x,0)/m.length,y:m.reduce((t,q)=>t+q.y,0)/m.length,L:med,q:Math.max(...m.map(q=>q.q)),members:m})}
+ return out}
+// Each pixel takes a weighted average of the nearby places' levels (nearer counts more, fog readings a third as much). Its
+// opacity builds up from all nearby places together, so the space between close neighbours fills in, while the colour still
+// fades out where measurements end. Each place's reach ("sig") is about half the distance to its second-nearest neighbouring
+// place, between SIG_MIN and the pollutant's cap (see P above): small where sensors are dense, larger for isolated ones.
+const GW=400,GH=360,SIG_MIN=.45;
 function drawField(){
  if(!map.getSource('air-field'))return;
  const key=[view,scAt,urAt,S.length,on].join('|');if(key===drawKey)return;drawKey=key;
  const c=document.createElement('canvas');c.width=GW;c.height=GH;const g=c.getContext('2d'),img=g.createImageData(GW,GH),d=img.data;
- const pts=on?S.map(s=>({x:(s.lo-BOX[0])*KMX,y:(s.la-BOX[1])*KMY,L:siteLevel(s),q:s.wet?.33:1})).filter(p=>p.L!=null&&p.L>=0):[];
+ const pts=on?places():[];
  if(pts.length){
-  const sig=view==='index'?P.pm25.sig:P[view].sig;
-  const my=la=>Math.log(Math.tan(Math.PI/4+la*Math.PI/360)),yT=my(BOX[3]),yB=my(BOX[1]),k2=1/(2*sig*sig);   // rows evenly spaced in Web Mercator, like the image on the map
+  const cap=view==='index'?P.pm25.sig:P[view].sig;
+  for(const p of pts){const ds=pts.filter(q=>q!==p).map(q=>Math.hypot(q.x-p.x,q.y-p.y)).sort((a,b)=>a-b);
+   const sg=Math.max(SIG_MIN,Math.min(cap,.5*(ds[1]??ds[0]??Infinity)));p.k2=1/(2*sg*sg);p.r2=(3*sg)**2}
+  const my=la=>Math.log(Math.tan(Math.PI/4+la*Math.PI/360)),yT=my(BOX[3]),yB=my(BOX[1]);   // rows evenly spaced in Web Mercator, like the image on the map
   for(let y=0;y<GH;y++){const la=(2*Math.atan(Math.exp(yT+(yB-yT)*(y+.5)/GH))-Math.PI/2)*180/Math.PI,py=(la-BOX[1])*KMY;
-   for(let x=0;x<GW;x++){const px=(BOX[2]-BOX[0])*KMX*(x+.5)/GW;let sw=0,sl=0,near=0;
-    for(const p of pts){const dx=px-p.x,dy=py-p.y,w=Math.exp(-(dx*dx+dy*dy)*k2);if(w>near)near=w;sw+=w*p.q;sl+=w*p.q*p.L}
-    if(near<.08)continue;const a=Math.min(1,(near-.08)/.55),i=(y*GW+x)*4,[r,gg,b]=colAt(sl/sw);
+   for(let x=0;x<GW;x++){const px=(BOX[2]-BOX[0])*KMX*(x+.5)/GW;let sw=0,sl=0,cov=0;
+    for(const p of pts){const dx=px-p.x,dy=py-p.y,dd=dx*dx+dy*dy;if(dd>p.r2)continue;const w=Math.exp(-dd*p.k2);cov+=w;sw+=w*p.q;sl+=w*p.q*p.L}
+    if(cov<.08)continue;const a=Math.min(1,(cov-.08)/.6),i=(y*GW+x)*4,[r,gg,b]=colAt(sl/sw);
     d[i]=r;d[i+1]=gg;d[i+2]=b;d[i+3]=Math.round(255*a*a*(3-2*a))}}}
  g.putImageData(img,0,0);
  c.toBlob(b=>{if(!b)return;const u=URL.createObjectURL(b),src=map.getSource('air-field');if(!src){URL.revokeObjectURL(u);return}
@@ -137,9 +156,12 @@ function badgeImg(i,dark,r){const s=2,w=30,h=22,c=document.createElement('canvas
  const R=Math.max(r,3);return {img:g.getImageData(0,0,w*s,h*s),opt:{pixelRatio:s,stretchX:[[(R+1)*s,(w-R-1)*s]],stretchY:[[(R+1)*s,(h-R-1)*s]],content:[6*s,3*s,(w-6)*s,(h-3)*s]}}}
 // The number on a badge: the pollutant shown; on the Index view, the one that sets that point's index.
 function badgeVal(s){if(view!=='index')return s[view];const w=worst(s);return w?s[w.k]:null}
+// Where several sensors share a place, the badge goes to the one closest to the place's median (the others stay as dots, still
+// tappable); elsewhere the worst readings get badges first.
 function sensorGeo(){const src=map.getSource('air-pts');if(!src)return;
- src.setData({type:'FeatureCollection',features:on?S.map(s=>{const L=siteLevel(s);if(L==null||L<0)return null;const v=badgeVal(s);
-  return {type:'Feature',properties:{id:s.id,t:fmt(v)+(s.wet?'*':''),b:band(L),img:(s.src==='urad'?'aqu-':'aq-')+band(L),ink:INK[band(L)],o:s.wet?.62:1,z:Math.round(L*100)},geometry:{type:'Point',coordinates:[s.lo,s.la]}}}).filter(Boolean):[]})}
+ const med=new Map();if(on)for(const p of places())for(const m of p.members)med.set(m.s.id,p.L);
+ src.setData({type:'FeatureCollection',features:on?S.map(s=>{const L=siteLevel(s);if(L==null||L<0)return null;const v=badgeVal(s);const dev=Math.abs(L-(med.get(s.id)??L));
+  return {type:'Feature',properties:{id:s.id,t:fmt(v)+(s.wet?'*':''),b:band(L),c:COLS[band(L)],img:(s.src==='urad'?'aqu-':'aq-')+band(L),ink:INK[band(L)],o:s.wet?.62:1,z:Math.round(dev*100)*1000-Math.round(L*100)},geometry:{type:'Point',coordinates:[s.lo,s.la]}}}).filter(Boolean):[]})}
 
 // ---------------- map layers (called from addLayers on every style load) ----------------
 window.airLayers=function(){
@@ -150,8 +172,13 @@ window.airLayers=function(){
  map.addLayer({id:'air-field',type:'raster',source:'air-field',layout:{visibility:on?'visible':'none'},
   paint:{'raster-opacity':['interpolate',['linear'],['zoom'],10,dark?.48:.56,14,dark?.38:.46,17,dark?.26:.32],'raster-fade-duration':0,'raster-resampling':'linear'}},below);
  if(!map.getSource('air-pts'))map.addSource('air-pts',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ // Every point is a small dot; numbered badges sit on top wherever they fit without covering each other (the worst readings
+ // first), so crowded areas stay readable and zooming in reveals more numbers.
+ map.addLayer({id:'air-dot',type:'circle',source:'air-pts',layout:{visibility:on?'visible':'none'},
+  paint:{'circle-color':['get','c'],'circle-radius':['interpolate',['linear'],['zoom'],10,3,14,5,17,7],'circle-stroke-width':1.2,
+   'circle-stroke-color':dark?'#0c1115':'#ffffff','circle-opacity':['get','o'],'circle-stroke-opacity':['get','o'],'circle-pitch-alignment':'viewport'}});
  map.addLayer({id:'air-val',type:'symbol',source:'air-pts',layout:{visibility:on?'visible':'none','symbol-sort-key':['get','z'],
-   'icon-image':['get','img'],'icon-text-fit':'both','icon-allow-overlap':true,'icon-ignore-placement':true,'text-allow-overlap':true,'text-ignore-placement':true,
+   'icon-image':['get','img'],'icon-text-fit':'both','icon-allow-overlap':false,'icon-ignore-placement':false,'text-allow-overlap':false,'text-ignore-placement':false,'icon-padding':1,
    'text-field':['get','t'],'text-font':['Noto Sans Bold'],'text-size':['interpolate',['linear'],['zoom'],10,11,15,13],'text-anchor':'center',
    'icon-pitch-alignment':'viewport','text-pitch-alignment':'viewport'},
   paint:{'text-color':['get','ink'],'icon-opacity':['get','o'],'text-opacity':['get','o']}});
@@ -200,7 +227,7 @@ const card=document.createElement('div');card.className='glass card';card.id='aq
 const set=$('setSheet');if(set){const after=$('stale')&&$('stale').closest('label');const l=document.createElement('label');l.className='tog';l.innerHTML='Air quality<input type="checkbox" class="sw" id="airOn">';
  after?after.after(l):set.appendChild(l);$('airOn').checked=on;$('airOn').onchange=e=>setOn(e.target.checked)}
 function setOn(v){on=v;try{localStorage.setItem('air',v?'on':'off')}catch(e){}box.hidden=!v;if(!v)closeCard();
- ['air-field','air-val'].forEach(l=>{if(map.getLayer(l))map.setLayoutProperty(l,'visibility',v?'visible':'none')});refresh()}
+ ['air-field','air-dot','air-val'].forEach(l=>{if(map.getLayer(l))map.setLayoutProperty(l,'visibility',v?'visible':'none')});refresh()}
 box.hidden=!on;
 function setOpen(v,remember=true){open=v;box.classList.toggle('open',open);$('aqPill').setAttribute('aria-expanded',String(open));if(remember)try{localStorage.setItem('airOpen',open?'1':'0')}catch(e){}renderPanel()}
 $('aqPill').onclick=()=>{setOpen(!open);if(open)requestAnimationFrame(()=>{if(clash()){H.closeSheets&&H.closeSheets();H.select&&H.select(null);closeCard()}})};
@@ -227,11 +254,11 @@ function renderPanel(){
   <div class="sl">${view==='index'?['Good','Fair','Mod.','Poor','V. poor','Extr.'].map(x=>`<span>${x}</span>`).join(''):COLS.map((x,i)=>`<span>${rangeTxt(view,i)}</span>`).join('')}</div>`;
  $('aqMain').innerHTML=head+scale;
  const nSC=S.filter(s=>s.src==='sc').length,nUR=S.filter(s=>s.src==='urad').length,nWet=S.filter(s=>s.wet).length,
-  km=view==='index'?'about 4 km':view==='no2'?'about 2 km':view==='o3'?'about 4.5 km':'about 4 km';
+  km=view==='no2'?'1–2 km':view==='o3'?'1–4.5 km':'1–4 km';
  $('aqNote').innerHTML=`<span class="key" style="border-radius:4px"></span>${nSC} Sensor.Community citizen sensor${nSC===1?'':'s'} (5-minute averages${scAt?', updated '+ago(scAt):''})`+
   (nUR?`<br><span class="key" style="border-radius:1px"></span>${nUR} uRADMonitor unit${nUR===1?'':'s'} (particles corrected daily against official stations${urAt?', updated '+ago(urAt):''})`:'')+
   ((view==='no2'||view==='o3')&&UR.some(u=>u.stuck)?`<br>Gas sensors stuck at one fixed value are left out.`:'')+
-  `<br>Colour is drawn only within ${km} of a measuring point; elsewhere there is no data.${nWet?' * fog or mist: low-cost sensors read high.':''} Bands: European Air Quality Index (EEA).`+
+  `<br>Colour reaches ${km} from each measuring point (less where points are close together); elsewhere there is no data.${nWet?' * fog or mist: low-cost sensors read high.':''} Bands: European Air Quality Index (EEA).`+
   (scErr&&scAt?' <span class="err">Latest Sensor.Community update failed.</span>':'')+(urErr&&urAt?' <span class="err">Latest uRADMonitor update failed.</span>':'')}
 
 // ---------------- card ----------------
@@ -249,11 +276,11 @@ function openCard(id){const s=S.find(x=>x.id===id);if(!s){closeCard();return}car
  card.style.display='block';card.querySelector('.x').onclick=closeCard}
 // Called first by the map's click handler: a badge under the finger opens its card; anything else closes it.
 window.airClick=function(e){if(!on||!map.getLayer('air-val'))return false;const p=e.point;
- const f=map.queryRenderedFeatures([[p.x-12,p.y-12],[p.x+12,p.y+12]],{layers:['air-val']});if(f.length){openCard(f[0].properties.id);return true}closeCard();return false};
+ const f=map.queryRenderedFeatures([[p.x-12,p.y-12],[p.x+12,p.y+12]],{layers:['air-val','air-dot']});if(f.length){openCard(f[0].properties.id);return true}closeCard();return false};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCard()});
 // the vehicle card and the sensor card share a corner: opening a vehicle closes the sensor card
 new MutationObserver(()=>{const vc=$('card');if(vc&&vc.style.display==='block')closeCard()}).observe($('card'),{attributes:true,attributeFilter:['style']});
-map.on('mouseenter','air-val',()=>{map.getCanvas().style.cursor='pointer'});map.on('mouseleave','air-val',()=>{map.getCanvas().style.cursor=''});
+for(const l of ['air-val','air-dot']){map.on('mouseenter',l,()=>{map.getCanvas().style.cursor='pointer'});map.on('mouseleave',l,()=>{map.getCanvas().style.cursor=''})}
 
 // ---------------- refresh loop ----------------
 function refresh(){drawField();sensorGeo();renderPanel();setCredit()}
