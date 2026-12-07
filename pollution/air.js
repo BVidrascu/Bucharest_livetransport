@@ -4,7 +4,7 @@
 //
 // Measured data only. Sensor.Community citizen sensors: PM2.5 / PM10 averaged over the last 5 minutes, re-read every 5 minutes.
 //   https://data.sensor.community/airrohr/v1/filter/area=lat,lon,km   (data: ODbL)
-// The ground is coloured only around sensors (fading out within about 2 km); where nothing is measured the map stays as it is.
+// The ground is coloured only around sensors (fading out within about 3 km); where nothing is measured the map stays as it is.
 // Colour bands: the European Environment Agency's European Air Quality Index, revised bands (WHO 2021 guidelines).
 (function(){
 'use strict';
@@ -34,7 +34,7 @@ const siteLevel=s=>view==='index'?Math.max(level('pm25',s.pm25)??-1,level('pm10'
 const CEN=[26.1025,44.437];                        // city centre (same as the main map's "whole city" view)
 const BOX=[25.92,44.30,26.32,44.58];               // area the ground colour can cover: Bucharest and the ring road
 const KMX=111.32*Math.cos(44.44*Math.PI/180),KMY=110.57;
-const SIG=.9;                                       // km: how far a sensor's colour reaches (fully up to ~0.6 km, gone by ~2.2 km)
+const SIG=1.3;                                      // km: how far a sensor's colour reaches (fully up to ~1.2 km, gone by ~3 km)
 
 // ---------------- state ----------------
 let on=true;try{on=localStorage.getItem('air')!=='off'}catch(e){}
@@ -72,7 +72,7 @@ function cityLevel(){if(view!=='index'){const c=cityVal(view);return {L:level(vi
 
 // ---------------- ground colour: only around sensors ----------------
 // Each pixel takes a weighted average of the nearby sensors' levels (nearer counts more, fog readings a third as much) and is
-// as opaque as the nearest sensor is close: solid within ~0.6 km, gone by ~2.2 km. No sensor nearby, no colour.
+// as opaque as the nearest sensor is close: solid within ~1.2 km, gone by ~3 km. No sensor nearby, no colour.
 const GW=320,GH=288;
 function drawField(){
  if(!map.getSource('air-field'))return;
@@ -177,7 +177,7 @@ function renderPanel(){
   <div class="sl">${view==='index'?['Good','Fair','Mod.','Poor','V. poor','Extr.'].map(x=>`<span>${x}</span>`).join(''):COLS.map((x,i)=>`<span>${rangeTxt(view,i)}</span>`).join('')}</div>`;
  $('aqMain').innerHTML=head+scale;
  const nWet=S.filter(s=>s.wet).length;
- $('aqNote').innerHTML=`${S.length} citizen sensor${S.length===1?'':'s'} (Sensor.Community), 5-minute averages${Sat?', updated '+ago(Sat):''}. Colour is drawn only within about 2 km of a sensor; elsewhere there is no data.${nWet?' * fog or mist: low-cost sensors read high.':''} Bands: European Air Quality Index (EEA).${Serr&&Sat?' <span class="err">Latest update failed.</span>':''}`}
+ $('aqNote').innerHTML=`${S.length} citizen sensor${S.length===1?'':'s'} (Sensor.Community), 5-minute averages${Sat?', updated '+ago(Sat):''}. Colour is drawn only within about 3 km of a sensor; elsewhere there is no data.${nWet?' * fog or mist: low-cost sensors read high.':''} Bands: European Air Quality Index (EEA).${Serr&&Sat?' <span class="err">Latest update failed.</span>':''}`}
 
 // ---------------- sensor card ----------------
 function closeCard(){card.style.display='none';cardSite=null}
