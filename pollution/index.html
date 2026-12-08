@@ -41,7 +41,9 @@ svg{display:block}
 /* status pill */
 .hud{left:calc(16px + var(--safe-l));top:calc(16px + var(--safe-t));max-width:calc(100vw - 92px - var(--safe-l) - var(--safe-r));border-radius:999px;padding:9px 16px 9px 14px;display:flex;align-items:center;gap:10px;font-size:14px;white-space:nowrap}
 .hud b{font-weight:650}.hud .n{font:700 17px "Barlow Semi Condensed",system-ui;font-variant-numeric:tabular-nums}
-.hud .m{color:var(--mute);overflow:hidden;text-overflow:ellipsis}.hud b,.hud .n,.hud .todhud{flex:none}
+.hud .m{color:var(--mute);overflow:hidden;text-overflow:ellipsis}.hud b,.hud .n,.hud .todhud{flex:none}.hud .m{min-width:0}
+.psw{width:38px;height:22px;margin-left:2px}.psw::after{top:3px;left:3px;width:16px;height:16px}.psw:checked::after{transform:translateX(16px)}
+.pt-off .dock,.pt-off #linesSheet{display:none!important}.pt-off .hud .dot,.pt-off .hud .n,.pt-off .hud .m{opacity:.4}.pt-off .hud .dot{animation:none}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mute);flex:none}
 .live .dot{background:var(--live);animation:pulse 2s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,167,93,.55)}70%,100%{box-shadow:0 0 0 7px rgba(34,167,93,0)}}
@@ -141,7 +143,7 @@ svg{display:block}
 <body>
 <div id="map" aria-label="3D map of Bucharest with live public transport vehicles"></div>
 
-<div class="glass hud" id="status" role="status"><span class="dot"></span><b>Public transport</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span><button class="todhud" id="todHud" hidden title="Showing a chosen time of day. Click to go back to now"></button></div>
+<div class="glass hud" id="status" role="status"><span class="dot"></span><b>Public transport</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span><button class="todhud" id="todHud" hidden title="Showing a chosen time of day. Click to go back to now"></button><input type="checkbox" class="sw psw" id="ptOn" checked aria-label="Show public transport" title="Show or hide public transport"></div>
 
 <input type="checkbox" id="smooth" checked hidden>
 
@@ -229,7 +231,8 @@ if(!window.maplibregl){$('msg').style.display='grid';$('msg').innerHTML='<p>The 
 const DELAY=(SITE&&SITE.delay)||60,WARM=0.33;   // WARM: while the history fills up, playback runs at 1-WARM speed instead of jumping back
 let STOPC={},RS={},hist={},skew=0,lag=Math.min(15,DELAY),lastFrame=0;const smooth=()=>$('smooth').checked;
 let routes=[],RT={},MS={},MT=[],bus=[],met=[],msBase=0,msFetch=0,veh=[],prev={},head={},snapTs=0,lastOk=0,anim=1,animStart=0,ready=false,follow=null;
-const enabled=new Set(MODES.map(m=>m.k));let sel=null,focusLine=null;
+const enabled=new Set(MODES.map(m=>m.k));let ptOn=true;try{ptOn=localStorage.getItem('pt')!=='off'}catch(e){}   // the Public transport switch in the top pill
+let sel=null,focusLine=null;
 const CITY={center:[26.1025,44.437],zoom:11.4,pitch:38,bearing:-10},CENTRE={center:[26.0985,44.4345],zoom:15.3,pitch:62,bearing:-28};
 const map=new maplibregl.Map({container:'map',pixelRatio:Math.min(window.devicePixelRatio||1,2),style:styleUrl(),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,minZoom:8.5,maxBounds:[[25.70,44.11],[26.56,44.90]],   // can't zoom out much past Bucharest and the Ilfov lines (Snagov to Vidra, Ciorogârla to Brănești), or pan away from it
  attributionControl:false});   // credits are drawn as one always-visible line along the bottom edge
@@ -356,7 +359,7 @@ map.on('error',e=>{if(!ready&&e&&e.error&&/style|fetch/i.test(String(e.error.mes
 
 function routeGeo(){const full=new Set(Object.values(MS).map(s=>s.r));   // metro lines drawn from the same full-detail track the trains run on
  map.getSource('routes').setData({type:'FeatureCollection',features:routes.filter(r=>r.pts.length>1&&!full.has(r.id)).flatMap(r=>(RS[r.id]?RS[r.id].filter(Boolean).map(sh=>sh.p):[r.pts]).map(c=>({type:'Feature',properties:{id:r.id,c:'#'+r.color,m:r.mode},geometry:{type:'LineString',coordinates:c}}))).concat(Object.values(MS).filter(s=>RT[s.r]).map(s=>({type:'Feature',properties:{id:s.r,c:'#'+RT[s.r].color,m:'metro'},geometry:{type:'LineString',coordinates:s.p}})))})}
-function visible(v){const r=RT[v.r];const m=r?r.mode:'bus';if(!enabled.has(m))return false;if($('stale').checked&&v.age>600)return false;if(focusLine&&v.r!==focusLine)return false;return true}
+function visible(v){if(!ptOn)return false;const r=RT[v.r];const m=r?r.mode:'bus';if(!enabled.has(m))return false;if($('stale').checked&&v.age>600)return false;if(focusLine&&v.r!==focusLine)return false;return true}
 function vehGeo(){if(!ready)return;const t=anim<1?(anim<.5?2*anim*anim:1-(-2*anim+2)**2/2):1;
  const z=map.getZoom(),show3d=$('models').checked&&z>=M3D-.6,S=scaleAt(z);const bb=map.getBounds(),pad=.004;
  // points: the view plus half its size again on every side, so nothing pops in while panning before the next redraw
@@ -565,7 +568,7 @@ $('modes').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)
  render();vehGeo();routeFilter()});
 $('lines').addEventListener('click',e=>{const b=e.target.closest('.ln');if(!b)return;closeSheets();$('q').value='';setFocus(b.dataset.id,true)});
 // Route lines follow the category chips: hiding trams hides the tram lines too (and the chosen line, if it is one of them).
-function routeFilter(){if(!map.getLayer('r-net'))return;const on=['literal',[...enabled]];
+function routeFilter(){if(!map.getLayer('r-net'))return;const on=['literal',ptOn?[...enabled]:[]];
  map.setFilter('r-net',['all',['!=',['get','m'],'metro'],['in',['get','m'],on]]);
  map.setFilter('r-metro',['all',['==',['get','m'],'metro'],['in',['get','m'],on]]);
  map.setFilter('r-focus',['all',['==',['get','id'],focusLine||''],['in',['get','m'],on]])}
@@ -591,6 +594,10 @@ document.querySelector('.pseg').addEventListener('click',e=>{const b=e.target.cl
 document.querySelector('.pseg').addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const m=smooth()?'live':'smooth';setMode(m);document.querySelector(`.pseg [data-m=${m}]`).focus()}});
 try{if(localStorage.getItem('playback')==='live')setMode('live')}catch(e){}$('models').onchange=vehGeo;
 $('bld').onchange=e=>ready&&map.setLayoutProperty('b3d','visibility',e.target.checked?'visible':'none');
+// Public transport off: no vehicles, no route lines, no filter bar (the count stays, dimmed, so it can come back).
+function setPt(v){ptOn=v;$('ptOn').checked=v;document.body.classList.toggle('pt-off',!v);try{localStorage.setItem('pt',v?'on':'off')}catch(e){}
+ if(!v){select(null);$('linesSheet').classList.remove('open');$('linesBtn').setAttribute('aria-expanded','false')}render();vehGeo();routeFilter()}
+$('ptOn').onchange=e=>setPt(e.target.checked);if(!ptOn){$('ptOn').checked=false;document.body.classList.add('pt-off')}
 $('rts').onchange=e=>ready&&['r-net','r-metro'].forEach(l=>map.setLayoutProperty(l,'visibility',e.target.checked?'visible':'none'));
 const D=()=>reduce?0:1600;
 $('zin').onclick=()=>map.zoomIn();$('zout').onclick=()=>map.zoomOut();

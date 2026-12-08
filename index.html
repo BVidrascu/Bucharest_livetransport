@@ -41,7 +41,9 @@ svg{display:block}
 /* status pill */
 .hud{left:calc(16px + var(--safe-l));top:calc(16px + var(--safe-t));max-width:calc(100vw - 92px - var(--safe-l) - var(--safe-r));border-radius:999px;padding:9px 16px 9px 14px;display:flex;align-items:center;gap:10px;font-size:14px;white-space:nowrap}
 .hud b{font-weight:650}.hud .n{font:700 17px "Barlow Semi Condensed",system-ui;font-variant-numeric:tabular-nums}
-.hud .m{color:var(--mute);overflow:hidden;text-overflow:ellipsis}.hud b,.hud .n,.hud .todhud{flex:none}
+.hud .m{color:var(--mute);overflow:hidden;text-overflow:ellipsis}.hud b,.hud .n,.hud .todhud{flex:none}.hud .m{min-width:0}
+.psw{width:38px;height:22px;margin-left:2px}.psw::after{top:3px;left:3px;width:16px;height:16px}.psw:checked::after{transform:translateX(16px)}
+.pt-off .dock,.pt-off #linesSheet{display:none!important}.pt-off .hud .dot,.pt-off .hud .n,.pt-off .hud .m{opacity:.4}.pt-off .hud .dot{animation:none}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mute);flex:none}
 .live .dot{background:var(--live);animation:pulse 2s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,167,93,.55)}70%,100%{box-shadow:0 0 0 7px rgba(34,167,93,0)}}
@@ -141,7 +143,7 @@ svg{display:block}
 <body>
 <div id="map" aria-label="3D map of Bucharest with live public transport vehicles"></div>
 
-<div class="glass hud" id="status" role="status"><span class="dot"></span><b>Public transport</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span><button class="todhud" id="todHud" hidden title="Showing a chosen time of day. Click to go back to now"></button></div>
+<div class="glass hud" id="status" role="status"><span class="dot"></span><b>Public transport</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span><button class="todhud" id="todHud" hidden title="Showing a chosen time of day. Click to go back to now"></button><input type="checkbox" class="sw psw" id="ptOn" checked aria-label="Show public transport" title="Show or hide public transport"></div>
 
 <input type="checkbox" id="smooth" checked hidden>
 
@@ -184,7 +186,7 @@ svg{display:block}
   <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>
   <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="storm" aria-pressed="false">Storm</button><button data-w="snow" aria-pressed="false">Snow</button></div>
  </section>
- <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
+ <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Air (switch on the Air pill): <a href="https://sensor.community/">Sensor.Community</a> citizen sensors and <a href="https://www.uradmonitor.com">uRADMonitor</a> units, refreshed every 5 to 20 min; colour only near a measuring point. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
 </div>
 <canvas id="wx" aria-hidden="true"></canvas>
 <div class="credits" id="credits"></div>
@@ -228,7 +230,8 @@ if(!window.maplibregl){$('msg').style.display='grid';$('msg').innerHTML='<p>The 
 const DELAY=(SITE&&SITE.delay)||60,WARM=0.33;   // WARM: while the history fills up, playback runs at 1-WARM speed instead of jumping back
 let STOPC={},RS={},hist={},skew=0,lag=Math.min(15,DELAY),lastFrame=0;const smooth=()=>$('smooth').checked;
 let routes=[],RT={},MS={},MT=[],bus=[],met=[],msBase=0,msFetch=0,veh=[],prev={},head={},snapTs=0,lastOk=0,anim=1,animStart=0,ready=false,follow=null;
-const enabled=new Set(MODES.map(m=>m.k));let sel=null,focusLine=null;
+const enabled=new Set(MODES.map(m=>m.k));let ptOn=true;try{ptOn=localStorage.getItem('pt')!=='off'}catch(e){}   // the Public transport switch in the top pill
+let sel=null,focusLine=null;
 const CITY={center:[26.1025,44.437],zoom:11.4,pitch:38,bearing:-10},CENTRE={center:[26.0985,44.4345],zoom:15.3,pitch:62,bearing:-28};
 const map=new maplibregl.Map({container:'map',pixelRatio:Math.min(window.devicePixelRatio||1,2),style:styleUrl(),center:[26.1,44.437],zoom:13.6,pitch:58,bearing:-20,maxPitch:78,minZoom:8.5,maxBounds:[[25.70,44.11],[26.56,44.90]],   // can't zoom out much past Bucharest and the Ilfov lines (Snagov to Vidra, Ciorogârla to Brănești), or pan away from it
  attributionControl:false});   // credits are drawn as one always-visible line along the bottom edge
@@ -333,6 +336,7 @@ function addLayers(){
  map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
   'circle-radius':['interpolate',['exponential',2],['zoom'],12,3,16,22,20,340]}},'b3d');   // headlight pools round vehicles at night
  map.addLayer({id:'v-lab',type:'symbol',source:'veh',minzoom:14.3,layout:{'text-field':['get','s'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':['interpolate',['linear'],['zoom'],14.3,['literal',[0,-1.3]],16,['literal',[0,-2.6]],18,['literal',[0,-5]]]},paint:{'text-color':dark?'#eef2f5':'#11161a','text-halo-color':dark?'#0c1115':'#ffffff','text-halo-width':1.6}});
+ if(window.airLayers)airLayers();   // air quality layer (pollution/air.js)
  routeFilter();   // keep the chip choices when the layers are rebuilt (theme switch)
  BASE=null;tintNow='';bldKey='';winKey='';applySun();credits();shadowsSoon();
  }
@@ -354,7 +358,7 @@ map.on('error',e=>{if(!ready&&e&&e.error&&/style|fetch/i.test(String(e.error.mes
 
 function routeGeo(){const full=new Set(Object.values(MS).map(s=>s.r));   // metro lines drawn from the same full-detail track the trains run on
  map.getSource('routes').setData({type:'FeatureCollection',features:routes.filter(r=>r.pts.length>1&&!full.has(r.id)).flatMap(r=>(RS[r.id]?RS[r.id].filter(Boolean).map(sh=>sh.p):[r.pts]).map(c=>({type:'Feature',properties:{id:r.id,c:'#'+r.color,m:r.mode},geometry:{type:'LineString',coordinates:c}}))).concat(Object.values(MS).filter(s=>RT[s.r]).map(s=>({type:'Feature',properties:{id:s.r,c:'#'+RT[s.r].color,m:'metro'},geometry:{type:'LineString',coordinates:s.p}})))})}
-function visible(v){const r=RT[v.r];const m=r?r.mode:'bus';if(!enabled.has(m))return false;if($('stale').checked&&v.age>600)return false;if(focusLine&&v.r!==focusLine)return false;return true}
+function visible(v){if(!ptOn)return false;const r=RT[v.r];const m=r?r.mode:'bus';if(!enabled.has(m))return false;if($('stale').checked&&v.age>600)return false;if(focusLine&&v.r!==focusLine)return false;return true}
 function vehGeo(){if(!ready)return;const t=anim<1?(anim<.5?2*anim*anim:1-(-2*anim+2)**2/2):1;
  const z=map.getZoom(),show3d=$('models').checked&&z>=M3D-.6,S=scaleAt(z);const bb=map.getBounds(),pad=.004;
  // points: the view plus half its size again on every side, so nothing pops in while panning before the next redraw
@@ -524,7 +528,7 @@ const tip=$('tip');
 const hoverOn=e=>{map.getCanvas().style.cursor='pointer';const v=byId(e.features[0].properties.id);if(!v)return;const r=RT[v.r];tip.innerHTML=`<b>${esc(r?nameOf(r):v.r)}</b> → ${esc(headOf(v))}${v.metro?' <span style="opacity:.6">· timetable</span>':''}`;tip.style.display='block';tip.style.left=Math.min(e.point.x+16,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=Math.max(70,e.point.y-44)+'px'};
 const hoverOff=()=>{map.getCanvas().style.cursor='';tip.style.display='none'};
 if(matchMedia('(hover:hover) and (pointer:fine)').matches)['v','v3d','m3d'].forEach(l=>{map.on('mousemove',l,hoverOn);map.on('mouseleave',l,hoverOff)});
-map.on('click',e=>{closeSheets();const f=map.queryRenderedFeatures([[e.point.x-10,e.point.y-10],[e.point.x+10,e.point.y+10]],{layers:['v3d','m3d','v'].filter(l=>map.getLayer(l))});select(f.length?byId(f[0].properties.id):null)});
+map.on('click',e=>{closeSheets();if(window.airClick&&airClick(e))return;const f=map.queryRenderedFeatures([[e.point.x-10,e.point.y-10],[e.point.x+10,e.point.y+10]],{layers:['v3d','m3d','v'].filter(l=>map.getLayer(l))});select(f.length?byId(f[0].properties.id):null)});
 map.on('dragstart',()=>{if(follow){follow=null;if(sel)select(sel)}});
 const byId=id=>veh.find(v=>v.id===id);
 const nameOf=r=>(r.mode==='tram'?'Tram ':r.mode==='trolley'?'Trolleybus ':r.mode==='metro'?'Metro ':r.mode==='reg'?'Ilfov bus ':r.mode==='night'?'Night bus ':'Bus ')+r.short;
@@ -563,7 +567,7 @@ $('modes').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)
  render();vehGeo();routeFilter()});
 $('lines').addEventListener('click',e=>{const b=e.target.closest('.ln');if(!b)return;closeSheets();$('q').value='';setFocus(b.dataset.id,true)});
 // Route lines follow the category chips: hiding trams hides the tram lines too (and the chosen line, if it is one of them).
-function routeFilter(){if(!map.getLayer('r-net'))return;const on=['literal',[...enabled]];
+function routeFilter(){if(!map.getLayer('r-net'))return;const on=['literal',ptOn?[...enabled]:[]];
  map.setFilter('r-net',['all',['!=',['get','m'],'metro'],['in',['get','m'],on]]);
  map.setFilter('r-metro',['all',['==',['get','m'],'metro'],['in',['get','m'],on]]);
  map.setFilter('r-focus',['all',['==',['get','id'],focusLine||''],['in',['get','m'],on]])}
@@ -589,6 +593,10 @@ document.querySelector('.pseg').addEventListener('click',e=>{const b=e.target.cl
 document.querySelector('.pseg').addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const m=smooth()?'live':'smooth';setMode(m);document.querySelector(`.pseg [data-m=${m}]`).focus()}});
 try{if(localStorage.getItem('playback')==='live')setMode('live')}catch(e){}$('models').onchange=vehGeo;
 $('bld').onchange=e=>ready&&map.setLayoutProperty('b3d','visibility',e.target.checked?'visible':'none');
+// Public transport off: no vehicles, no route lines, no filter bar (the count stays, dimmed, so it can come back).
+function setPt(v){ptOn=v;$('ptOn').checked=v;document.body.classList.toggle('pt-off',!v);try{localStorage.setItem('pt',v?'on':'off')}catch(e){}
+ if(!v){select(null);$('linesSheet').classList.remove('open');$('linesBtn').setAttribute('aria-expanded','false')}render();vehGeo();routeFilter()}
+$('ptOn').onchange=e=>setPt(e.target.checked);if(!ptOn){$('ptOn').checked=false;document.body.classList.add('pt-off')}
 $('rts').onchange=e=>ready&&['r-net','r-metro'].forEach(l=>map.setLayoutProperty(l,'visibility',e.target.checked?'visible':'none'));
 const D=()=>reduce?0:1600;
 $('zin').onclick=()=>map.zoomIn();$('zout').onclick=()=>map.zoomOut();
@@ -884,7 +892,8 @@ if(matchMedia('(pointer:coarse)').matches){let st=null,acted=0;
 // ================= credits: always visible along the bottom edge =================
 function credits(){const seen=new Set(),parts=['Data source: <a href="https://gtfs.tpbi.ro/regional/">TPBI (Transport Public București-Ilfov)</a>'];
  const st=map.getStyle();if(st)for(const id in st.sources){const a=(map.getSource(id)||{}).attribution;if(a&&!seen.has(a)){seen.add(a);parts.push(a)}}
- parts.push('Weather: <a href="https://open-meteo.com/">Open-Meteo</a>');$('credits').innerHTML=parts.join(' · ')}
+ parts.push('Weather: <a href="https://open-meteo.com/">Open-Meteo</a>');if(window.AIR_CREDIT)parts.push(window.AIR_CREDIT);$('credits').innerHTML=parts.join(' · ')}
+window.AIR_HOOK={map,isDark:()=>dark,select:v=>select(v),closeSheets:()=>closeSheets(),esc,key:'airMain',defaultOn:false};   // handed to pollution/air.js (air off by default here)
 map.on('sourcedata',e=>{if(e.sourceDataType==='metadata')credits()});
 async function start(){
  try{let j;if(SITE){const [a,b]=await Promise.all([fetch(SITE.data+'static.json').then(r=>r.json()),fetch(SITE.data+'metro.json').then(r=>r.json())]);j=a;STOPS=a.stops||{};MDATA=b}else j=await (await fetch('api/static',{cache:'no-store'})).json();
@@ -894,5 +903,6 @@ async function start(){
  render();await poll();setInterval(poll,(SITE&&SITE.every)||10000)}
 }
 </script>
+<script src="pollution/air.js"></script>
 </body>
 </html>

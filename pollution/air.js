@@ -1,5 +1,6 @@
 // Bucharest Live: air quality layer (pollution/ page).
-// Loaded after the main script by pollution/index.html, which hands over window.AIR_HOOK = {map, isDark, select, closeSheets, esc}
+// Loaded after the main script by index.html and pollution/index.html, which hand over
+// window.AIR_HOOK = {map, isDark, select, closeSheets, esc, key, defaultOn} (key: where the on/off choice is remembered; defaultOn: false on the main page)
 // and calls window.airLayers() at the end of addLayers() (so the layer is rebuilt whenever the theme swaps the base map).
 //
 // Measured data only, from two networks:
@@ -54,7 +55,7 @@ const BOX=[25.92,44.30,26.32,44.58];               // area the ground colour can
 const KMX=111.32*Math.cos(44.44*Math.PI/180),KMY=110.57;
 
 // ---------------- state ----------------
-let on=true;try{on=localStorage.getItem('air')!=='off'}catch(e){}
+const KEY=H.key||'air';let on=H.defaultOn!==false;try{const x=localStorage.getItem(KEY);if(x)on=x==='on'}catch(e){}
 // Measuring points (badges and dots) are hidden by default, to keep the map uncluttered; the ground colour always shows.
 let showPts=false;try{showPts=localStorage.getItem('airPts')==='on'}catch(e){}
 let view='index';try{const v=localStorage.getItem('airView');if(v==='index'||P[v])view=v}catch(e){}
@@ -187,15 +188,16 @@ window.airLayers=function(){
  drawKey='';drawField();sensorGeo()};
 const CREDIT_SC='<a href="https://sensor.community/">Sensor.Community</a> (ODbL)';
 const CREDIT_UR='Air quality data: uRADMonitor (<a href="https://www.uradmonitor.com">https://www.uradmonitor.com</a>), licensed under CC BY 4.0';
-window.AIR_CREDIT='Air: '+CREDIT_SC;
-function setCredit(){const c=UR.length?'Air: '+CREDIT_SC+' · '+CREDIT_UR:'Air: '+CREDIT_SC;if(c===window.AIR_CREDIT)return;window.AIR_CREDIT=c;
- const el=$('credits');if(el&&el.innerHTML.includes('Air: ')){el.innerHTML=el.innerHTML.replace(/Air: [\s\S]*$/,c)}}
+window.AIR_CREDIT=on?'Air: '+CREDIT_SC:'';
+function setCredit(){const c=!on?'':UR.length?'Air: '+CREDIT_SC+' · '+CREDIT_UR:'Air: '+CREDIT_SC;if(c===window.AIR_CREDIT)return;window.AIR_CREDIT=c;
+ const el=$('credits');if(!el)return;const base=el.innerHTML.replace(/ · Air: [\s\S]*$/,'');el.innerHTML=c?base+' · '+c:base}
 
 // ---------------- panel ----------------
 const css=document.createElement('style');css.textContent=`
 .aq{z-index:2;left:calc(16px + var(--safe-l));top:calc(68px + var(--safe-t));border-radius:22px;width:min(320px,calc(100vw - 96px - var(--safe-l) - var(--safe-r)));padding:0;overflow:hidden}
-.aq[hidden]{display:none}
-.aq .pill{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:8px 12px;text-align:left;font-size:14px}
+.aq .top{display:flex;align-items:center;padding-right:10px}
+.aq .pill{display:flex;align-items:center;gap:9px;flex:1;min-width:0;min-height:44px;padding:8px 6px 8px 12px;text-align:left;font-size:14px}
+.aq .psw{flex:none}.aq.off .chev{display:none}.aq.off .pill .v{opacity:.8}
 .aq .sq{width:14px;height:14px;border-radius:5px;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
 .aq .pill b{font-weight:650}.aq .pill .v{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .aq .chev{flex:none;transition:transform .2s;opacity:.6}.aq.open .chev{transform:rotate(180deg)}
@@ -216,8 +218,9 @@ const css=document.createElement('style');css.textContent=`
 @media(max-height:500px) and (orientation:landscape){.aq{top:calc(54px + var(--safe-t))}.aq .body{max-height:calc(100dvh - 110px - var(--safe-t) - var(--safe-b))}}`;
 document.head.appendChild(css);
 const box=document.createElement('div');box.className='glass aq';box.id='aq';box.setAttribute('role','region');box.setAttribute('aria-label','Air quality');
-box.innerHTML=`<button class="pill" id="aqPill" aria-expanded="false" aria-controls="aqBody"><span class="sq" id="aqSq"></span><b>Air</b><span class="v" id="aqV">loading…</span>
+box.innerHTML=`<div class="top"><button class="pill" id="aqPill" aria-expanded="false" aria-controls="aqBody"><span class="sq" id="aqSq"></span><b>Air quality</b><span class="v" id="aqV">loading…</span>
  <svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+ <input type="checkbox" class="sw psw" id="aqOn" aria-label="Show air quality" title="Show or hide air quality"></div>
  <div class="body" id="aqBody"><div class="seg2" id="aqSeg" role="group" aria-label="Measure shown"></div>
  <div id="aqMain"></div><label class="tog aqpts">Show measuring points<input type="checkbox" class="sw" id="airPts"></label><p class="note" id="aqNote"></p></div>`;
 document.body.appendChild(box);
@@ -230,20 +233,21 @@ const card=document.createElement('div');card.className='glass card';card.id='aq
 const set=$('setSheet');if(set){const after=($('bld')||$('rts'))&&($('bld')||$('rts')).closest('label');   // in the Map group, after 3D buildings
  const l=document.createElement('label');l.className='tog';l.innerHTML='Air quality<input type="checkbox" class="sw" id="airOn">';
  after?after.after(l):set.appendChild(l);$('airOn').checked=on;$('airOn').onchange=e=>setOn(e.target.checked)}
-function setOn(v){on=v;try{localStorage.setItem('air',v?'on':'off')}catch(e){}box.hidden=!v;if(!v)closeCard();
- layerVis();refresh()}
+function setOn(v){on=v;try{localStorage.setItem(KEY,v?'on':'off')}catch(e){}if(!v){closeCard();if(open)setOpen(false,false)}syncOn();
+ layerVis();refresh();if(v)fetchDue()}
+function syncOn(){box.classList.toggle('off',!on);$('aqOn').checked=on;if($('airOn'))$('airOn').checked=on;renderPanel()}
 function layerVis(){if(map.getLayer('air-field'))map.setLayoutProperty('air-field','visibility',on?'visible':'none');
  ['air-dot','air-val'].forEach(l=>{if(map.getLayer(l))map.setLayoutProperty(l,'visibility',on&&showPts?'visible':'none')})}
-box.hidden=!on;
 function setOpen(v,remember=true){open=v;box.classList.toggle('open',open);$('aqPill').setAttribute('aria-expanded',String(open));if(remember)try{localStorage.setItem('airOpen',open?'1':'0')}catch(e){}renderPanel()}
-$('aqPill').onclick=()=>{setOpen(!open);if(open)requestAnimationFrame(()=>{if(clash()){H.closeSheets&&H.closeSheets();H.select&&H.select(null);closeCard()}})};
+$('aqOn').onchange=e=>setOn(e.target.checked);
+$('aqPill').onclick=()=>{if(!on){setOn(true);return}setOpen(!open);if(open)requestAnimationFrame(()=>{if(clash()){H.closeSheets&&H.closeSheets();H.select&&H.select(null);closeCard()}})};
 // On small screens the open panel and the sheets or cards rising from the bottom can overlap: whichever was opened last stays.
 const hits=(a,b)=>a.width&&b.width&&a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
 const others=()=>['setSheet','linesSheet','card','aqCard'].map($).filter(el=>el&&(el.classList.contains('open')||el.style.display==='block'));
 const clash=()=>{const r=box.getBoundingClientRect();return others().some(el=>hits(r,el.getBoundingClientRect()))};
 {const mo=new MutationObserver(()=>{if(open)setTimeout(()=>{if(open&&clash())setOpen(false,false)},260)});
  queueMicrotask(()=>['setSheet','linesSheet','card','aqCard'].forEach(id=>$(id)&&mo.observe($(id),{attributes:true,attributeFilter:['class','style']})))}
-try{if(localStorage.getItem('airOpen')==='1'){open=true;box.classList.add('open');$('aqPill').setAttribute('aria-expanded','true')}}catch(e){}
+try{if(on&&localStorage.getItem('airOpen')==='1'){open=true;box.classList.add('open');$('aqPill').setAttribute('aria-expanded','true')}}catch(e){}
 $('airPts').checked=showPts;
 $('airPts').onchange=e=>{showPts=e.target.checked;try{localStorage.setItem('airPts',showPts?'on':'off')}catch(x){}if(!showPts)closeCard();layerVis()};
 $('aqSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;try{localStorage.setItem('airView',view)}catch(e){}
@@ -252,6 +256,7 @@ $('aqSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
 const ago=t=>{const m=Math.max(0,Math.round((Date.now()-t)/60000));return m<1?'just now':m<120?m+' min ago':Math.round(m/60)+' h ago'};
 function renderPanel(){
  const c=cityLevel(),b=band(c.L),loaded=scAt||urAt;
+ if(!on){$('aqSq').style.background='var(--mute)';$('aqV').textContent='off';return}
  $('aqSq').style.background=b==null?'var(--mute)':COLS[b];
  $('aqV').textContent=b==null?(scErr&&(urErr||urOff)?'no air data':loaded?'nothing reporting':'loading…'):(view==='index'?NAMES[b]:P[view].name+' '+fmt(c.v)+' µg/m³ · '+NAMES[b]);
  if(!open)return;
@@ -292,8 +297,9 @@ for(const l of ['air-val','air-dot']){map.on('mouseenter',l,()=>{map.getCanvas()
 
 // ---------------- refresh loop ----------------
 function refresh(){drawField();sensorGeo();renderPanel();setCredit()}
-getSensors();getUrad();
-setInterval(getSensors,5*60e3);                                     // Sensor.Community: every 5 minutes
-setInterval(getUrad,5*60e3);                                        // uRADMonitor via the Worker (which refreshes every 20 minutes)
-setInterval(()=>{renderPanel();if(cardSite)openCard(cardSite)},60e3);  // keep "n min ago" current
+// Data is fetched only while the layer is on; switching it on fetches straight away if the last fetch is over 4 minutes old.
+let lastFetch=0;function fetchDue(){if(!on||Date.now()-lastFetch<4*60e3)return;lastFetch=Date.now();getSensors();getUrad()}
+syncOn();fetchDue();
+setInterval(()=>{if(on){lastFetch=Date.now();getSensors();getUrad()}},5*60e3);   // Sensor.Community every 5 min; uRADMonitor via the Worker (which refreshes every 20 min)
+setInterval(()=>{if(!on)return;renderPanel();if(cardSite)openCard(cardSite)},60e3);  // keep "n min ago" current
 })();
