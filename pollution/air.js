@@ -212,6 +212,14 @@ const css=document.createElement('style');css.textContent=`
 .aq .note{margin-top:10px}
 .aq .aqpts{font-size:14px;padding:6px 2px 0}
 .aq .key{display:inline-block;width:12px;height:9px;vertical-align:-1px;margin-right:3px;border:1.5px solid var(--mute)}
+.aq details{margin-top:10px;border-top:1px solid var(--edge);padding-top:4px;font-size:12.5px;line-height:1.4}
+.aq summary{cursor:pointer;min-height:32px;display:flex;align-items:center;font-weight:600;font-size:13px;list-style:none}
+.aq summary::-webkit-details-marker{display:none}.aq summary::after{content:"";margin-left:6px;width:6px;height:6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg) translateY(-2px);opacity:.6}
+.aq details[open] summary::after{transform:rotate(-135deg) translateY(-1px)}
+.aq details p{margin:6px 0}.aq details a{color:inherit;text-decoration:underline;text-underline-offset:2px}.aq details b{font-weight:650}
+.aq .bt{width:100%;border-collapse:collapse;font-size:11px;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin:8px 0 4px}
+.aq .bt th,.aq .bt td{padding:3px 2px;text-align:right;white-space:nowrap}.aq .bt th{font-weight:600;color:var(--mute)}
+.aq .bt td:first-child,.aq .bt th:first-child{text-align:left}.aq .bt i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 #aqCard .lvl{min-width:52px}
 #aqCard .warn{font-size:12.5px;margin:10px 0 0;padding:8px 10px;border-radius:12px;background:var(--press)}
 @media(max-width:700px){.aq{top:calc(60px + var(--safe-t))}.aq .pill{font-size:13px;min-height:40px}}
@@ -222,8 +230,21 @@ box.innerHTML=`<div class="top"><button class="pill" id="aqPill" aria-expanded="
  <svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
  <input type="checkbox" class="sw psw" id="aqOn" aria-label="Show air quality" title="Show or hide air quality"></div>
  <div class="body" id="aqBody"><div class="seg2" id="aqSeg" role="group" aria-label="Measure shown"></div>
- <div id="aqMain"></div><label class="tog aqpts">Show measuring points<input type="checkbox" class="sw" id="airPts"></label><p class="note" id="aqNote"></p></div>`;
+ <div id="aqMain"></div><label class="tog aqpts">Show measuring points<input type="checkbox" class="sw" id="airPts"></label><p class="note" id="aqNote"></p>
+ <details id="aqHelp"><summary>How the index works</summary>
+ <p><b>Index</b>: each measuring point gets the band of its <i>worst</i> pollutant (the one furthest up the scale), using the bands of the European Environment Agency's <a href="https://airindex.eea.europa.eu/" target="_blank" rel="noopener">European Air Quality Index</a>. The city figure is the median over all points. The bands are set for hourly averages; the readings here are 5 to 20 minute averages, so brief spikes can look worse than the hour will be.</p>
+ <table class="bt" id="aqBands"></table>
+ <p class="sub" style="margin:0 0 6px">µg/m³ = micrograms of the pollutant in one cubic metre of air.</p>
+ <p><b>PM2.5</b>: fine particles under 2.5 thousandths of a millimetre, from exhaust, wood and coal heating, and industry. Small enough to reach deep into the lungs and the blood.</p>
+ <p><b>PM10</b>: particles under 10 thousandths of a millimetre, including PM2.5 plus road dust, building sites and pollen. Irritate the nose, throat and airways.</p>
+ <p><b>NO₂</b> (nitrogen dioxide): a gas mostly from traffic, diesel above all. Highest along busy roads, it changes street by street. Irritates the airways.</p>
+ <p><b>O₃</b> (ground-level ozone): not emitted directly but formed by sunlight from traffic and industrial fumes. Highest on sunny summer afternoons, often outside the centre. Irritates the airways.</p>
+ <p>NO₂ and O₃ are shown only when some sensor reports them; low-cost gas sensors are less reliable than particle sensors.</p></details></div>`;
 document.body.appendChild(box);
+$('aqBands').innerHTML='<tr><th></th>'+KEYS.map(k=>`<th>${P[k].name}</th>`).join('')+'</tr>'+
+ ['Good','Fair','Moderate','Poor','Very poor','Extr. poor'].map((n,i)=>`<tr><td><i style="background:${COLS[i]}"></i>${n}</td>`+KEYS.map(k=>`<td>${rangeTxt(k,i)}</td>`).join('')+'</tr>').join('');
+try{if(localStorage.getItem('airHelp')==='1')$('aqHelp').open=true}catch(e){}
+$('aqHelp').addEventListener('toggle',()=>{try{localStorage.setItem('airHelp',$('aqHelp').open?'1':'0')}catch(e){}});
 let segKey='';
 function renderSeg(){const v=views(),k=v.join(',')+'|'+view;if(k===segKey)return;segKey=k;
  $('aqSeg').innerHTML=v.map(x=>`<button data-v="${x}" aria-pressed="${x===view}">${x==='index'?'Index':P[x].name}</button>`).join('')}
@@ -238,7 +259,12 @@ function setOn(v){on=v;try{localStorage.setItem(KEY,v?'on':'off')}catch(e){}if(!
 function syncOn(){box.classList.toggle('off',!on);$('aqOn').checked=on;if($('airOn'))$('airOn').checked=on;renderPanel()}
 function layerVis(){if(map.getLayer('air-field'))map.setLayoutProperty('air-field','visibility',on?'visible':'none');
  ['air-dot','air-val'].forEach(l=>{if(map.getLayer(l))map.setLayoutProperty(l,'visibility',on&&showPts?'visible':'none')})}
-function setOpen(v,remember=true){open=v;box.classList.toggle('open',open);$('aqPill').setAttribute('aria-expanded',String(open));if(remember)try{localStorage.setItem('airOpen',open?'1':'0')}catch(e){}renderPanel()}
+function setOpen(v,remember=true){open=v;box.classList.toggle('open',open);$('aqPill').setAttribute('aria-expanded',String(open));if(remember)try{localStorage.setItem('airOpen',open?'1':'0')}catch(e){}renderPanel();fitBody()}
+// The open panel stops above the filter bar wherever the two would overlap (phones, landscape), so its last lines stay tappable.
+function fitBody(){const b=$('aqBody');if(!open){b.style.maxHeight='';return}const r=b.getBoundingClientRect(),d=document.querySelector('.dock');let lim=innerHeight-12;
+ if(d&&getComputedStyle(d).display!=='none'){const q=d.getBoundingClientRect();if(q.left<r.right&&q.right>r.left&&q.top>r.top)lim=Math.min(lim,q.top-10)}
+ b.style.maxHeight=Math.max(120,Math.round(lim-r.top))+'px'}
+addEventListener('resize',()=>requestAnimationFrame(fitBody));new MutationObserver(()=>requestAnimationFrame(fitBody)).observe(document.body,{attributes:true,attributeFilter:['class']});
 $('aqOn').onchange=e=>setOn(e.target.checked);
 $('aqPill').onclick=()=>{if(!on){setOn(true);return}setOpen(!open);if(open)requestAnimationFrame(()=>{if(clash()){H.closeSheets&&H.closeSheets();H.select&&H.select(null);closeCard()}})};
 // On small screens the open panel and the sheets or cards rising from the bottom can overlap: whichever was opened last stays.
