@@ -327,6 +327,7 @@ function addLayers(){
  map.addLayer({id:'v-glow',type:'circle',source:'veh',filter:['!=',['get','mt'],true],layout:{visibility:'none'},paint:{'circle-color':'#ffd08a','circle-blur':1,'circle-opacity':.45,'circle-pitch-alignment':'map','circle-pitch-scale':'map',
   'circle-radius':['interpolate',['exponential',2],['zoom'],12,3,16,22,20,340]}},'b3d');   // headlight pools round vehicles at night
  map.addLayer({id:'v-lab',type:'symbol',source:'veh',minzoom:14.3,layout:{'text-field':['get','s'],'text-font':['Noto Sans Bold'],'text-size':12,'text-offset':['interpolate',['linear'],['zoom'],14.3,['literal',[0,-1.3]],16,['literal',[0,-2.6]],18,['literal',[0,-5]]]},paint:{'text-color':dark?'#eef2f5':'#11161a','text-halo-color':dark?'#0c1115':'#ffffff','text-halo-width':1.6}});
+ routeFilter();   // keep the chip choices when the layers are rebuilt (theme switch)
  BASE=null;tintNow='';bldKey='';winKey='';applySun();credits();shadowsSoon();
  }
 map.on('load',()=>{addLayers();ready=true;start()});
@@ -553,10 +554,15 @@ $('modes').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)
  if(lastTap.k===k&&now-lastTap.t<380){const was=lastTap.before;lastTap={k:null,t:0,before:null};enabled.clear();
   if(was.size===1&&was.has(k))MODES.forEach(m=>enabled.add(m.k));else enabled.add(k)}
  else{lastTap={k,t:now,before:new Set(enabled)};enabled.has(k)?enabled.delete(k):enabled.add(k)}
- render();vehGeo()});
+ render();vehGeo();routeFilter()});
 $('lines').addEventListener('click',e=>{const b=e.target.closest('.ln');if(!b)return;closeSheets();$('q').value='';setFocus(b.dataset.id,true)});
+// Route lines follow the category chips: hiding trams hides the tram lines too (and the chosen line, if it is one of them).
+function routeFilter(){if(!map.getLayer('r-net'))return;const on=['literal',[...enabled]];
+ map.setFilter('r-net',['all',['!=',['get','m'],'metro'],['in',['get','m'],on]]);
+ map.setFilter('r-metro',['all',['==',['get','m'],'metro'],['in',['get','m'],on]]);
+ map.setFilter('r-focus',['all',['==',['get','id'],focusLine||''],['in',['get','m'],on]])}
 function setFocus(id,zoom){focusLine=id;if(sel&&id&&sel.r!==id)select(null);render();vehGeo();
- if(ready){map.setFilter('r-focus',['==',['get','id'],id||'']);map.setPaintProperty('r-net','line-opacity',id?.1:['case',['in',['get','m'],['literal',['tram','trolley']]],.45,.28]);
+ if(ready){routeFilter();map.setPaintProperty('r-net','line-opacity',id?.1:['case',['in',['get','m'],['literal',['tram','trolley']]],.45,.28]);
   map.setPaintProperty('r-metro','line-opacity',id?0:.9);   // one line chosen: the metro network steps back too (a chosen metro line is drawn by r-focus)
   map.setPaintProperty('v','circle-radius',id?VR_FOCUS:VR);map.setLayoutProperty('v-dir','icon-size',id?VI_FOCUS:VI)}
  if(id&&zoom){const r=RT[id];const pts=r.pts.concat(veh.filter(v=>v.r===id).map(v=>[v.lo,v.la]));if(pts.length){const b=pts.reduce((b,p)=>b.extend(p),new maplibregl.LngLatBounds(pts[0],pts[0]));map.fitBounds(b,{padding:{top:80,bottom:120,left:40,right:80},pitch:45,duration:reduce?0:1600})}}}
