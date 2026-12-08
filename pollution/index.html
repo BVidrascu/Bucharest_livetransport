@@ -47,10 +47,6 @@ svg{display:block}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,167,93,.55)}70%,100%{box-shadow:0 0 0 7px rgba(34,167,93,0)}}
 .err{color:#d0303c}
 /* playback toggle */
-.seg{left:calc(16px + var(--safe-l));top:calc(68px + var(--safe-t));border-radius:999px;padding:4px;display:flex;gap:2px}
-.seg button{height:32px;padding:0 15px;border-radius:999px;font-size:13px;font-weight:600;color:var(--mute);transition:background .2s,color .2s}
-@media(hover:hover){.seg button:hover{color:var(--ink)}}
-.seg button[aria-checked=true]{background:var(--fill);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12),inset 0 1px 0 var(--hi)}
 /* control stack */
 .ctl{right:calc(16px + var(--safe-r));top:calc(16px + var(--safe-t));border-radius:24px;padding:5px;display:flex;flex-direction:column;gap:2px}
 .ctl button{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:650}
@@ -99,7 +95,13 @@ svg{display:block}
 .maplibregl-ctrl-bottom-right{bottom:var(--safe-b)}
 .maplibregl-ctrl-attrib.maplibregl-compact{background:var(--glass)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:999px!important;color:var(--ink)}
 /* time of day + weather (Settings), credits line */
-.tsec{border-top:1px solid var(--edge);margin-top:6px;padding-top:4px}
+/* settings: three labelled groups (Vehicles, Map, Time and weather) */
+.sgrp{border-top:1px solid var(--edge);padding:4px 0 6px}.shd+.sgrp{border-top:0}
+.sgrp h3{font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:10px 2px 4px}
+.hint{font-size:12.5px;line-height:1.35;color:var(--mute);margin:6px 2px 2px}.hint:empty{display:none}
+.pseg{margin:2px 0 0}.pseg button{height:34px;font-size:14px}
+.seg2 button[aria-checked=true]{background:var(--fill);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tsec .row:first-of-type{margin-top:2px}
 .tsec .row{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-top:10px}.tsec .row output,.tsec .row .v{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
 .tsec input[type=range]{flex:1;margin:8px 0 2px;accent-color:#1D71B8}
 .todhud{margin-left:2px;height:24px;padding:0 9px;border-radius:999px;background:#1D71B8;color:#fff;font-size:12px;font-weight:650}
@@ -117,7 +119,6 @@ svg{display:block}
  .dock{bottom:calc(36px + var(--safe-b))!important}.sheet,.card{bottom:calc(96px + var(--safe-b))!important}
 }
 @media(max-width:700px){
- .seg{top:60px}.seg button{height:30px;padding:0 13px}
  .chip span{display:none}.chip{padding:0 11px}.search{width:110px}
  .hud{font-size:13px;padding:8px 13px}.hud .hide-s{display:none}
  .card{left:calc(12px + var(--safe-l));right:calc(12px + var(--safe-r));width:auto}
@@ -127,13 +128,13 @@ svg{display:block}
 /* phones held sideways: little height, so a slimmer control stack and the sheets take the space beside the controls */
 @media(max-height:500px) and (orientation:landscape){
  .ctl button{width:36px;height:36px}.ctl{padding:3px;border-radius:20px;top:calc(10px + var(--safe-t))}.ctl hr{margin:2px 6px}
- .hud{top:calc(10px + var(--safe-t));padding:7px 13px;font-size:13px}.seg{top:calc(54px + var(--safe-t))}.seg button{height:28px}
+ .hud{top:calc(10px + var(--safe-t));padding:7px 13px;font-size:13px}
  .dock{bottom:calc(20px + var(--safe-b))!important}.sheet,.card{bottom:calc(78px + var(--safe-b))!important}
  .sheet{max-height:calc(100dvh - 92px - var(--safe-b) - var(--safe-t))}.card{max-height:calc(100dvh - 92px - var(--safe-b) - var(--safe-t))}
  .credits{white-space:nowrap}
 }
 /* touch screens: larger targets where there is room */
-@media(pointer:coarse){.seg button{height:34px}.card .x,.shd .x{width:36px;height:36px}.act{height:40px}.tsec .now{height:32px;padding:0 12px}}
+@media(pointer:coarse){.pseg button{height:40px}.seg2 button{min-height:34px}.card .x,.shd .x{width:36px;height:36px}.act{height:40px}.tsec .now{height:32px;padding:0 12px}}
 @media(prefers-reduced-motion:reduce){.live .dot{animation:none}.sheet{transition:none}}
 </style>
 </head>
@@ -142,7 +143,6 @@ svg{display:block}
 
 <div class="glass hud" id="status" role="status"><span class="dot"></span><b>Bucharest</b><span class="n" id="count">–</span><span class="m"><span class="hide-s">vehicles · </span><span id="stxt">connecting…</span></span><button class="todhud" id="todHud" hidden title="Showing a chosen time of day. Click to go back to now"></button></div>
 
-<div class="glass seg" role="radiogroup" aria-label="Playback mode"><button role="radio" data-m="smooth" aria-checked="true" title="Continuous motion, about 1 min behind live">Smooth</button><button role="radio" data-m="live" aria-checked="false" title="Latest positions, updating in steps">Live</button></div>
 <input type="checkbox" id="smooth" checked hidden>
 
 <div class="glass ctl" role="toolbar" aria-label="Map controls">
@@ -168,17 +168,25 @@ svg{display:block}
 <div class="glass sheet" id="linesSheet"><h2 id="linesLbl">Busiest lines right now</h2><div class="grid" id="lines"></div></div>
 <div class="glass sheet" id="setSheet">
  <div class="shd"><h2>Settings</h2><button class="x" id="setX" aria-label="Close settings"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
- <label class="tog">3D vehicles<input type="checkbox" class="sw" id="models" checked></label>
- <label class="tog">Simulated cars<input type="checkbox" class="sw" id="cars" checked></label>
- <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
- <label class="tog">Route lines<input type="checkbox" class="sw" id="rts" checked></label>
- <label class="tog">Hide positions older than 10 min<input type="checkbox" class="sw" id="stale" checked></label>
- <div class="tsec"><div class="row"><span>Time of day</span><output id="todOut">now</output></div>
+ <section class="sgrp" aria-label="Vehicles"><h3>Vehicles</h3>
+  <div class="seg2 pseg" role="radiogroup" aria-label="Playback mode"><button role="radio" data-m="smooth" aria-checked="true">Smooth</button><button role="radio" data-m="live" aria-checked="false">Live</button></div>
+  <p class="hint" id="pHint">Vehicles glide continuously, about 1 minute behind live.</p>
+  <label class="tog">3D vehicles<input type="checkbox" class="sw" id="models" checked></label>
+  <label class="tog">Hide positions older than 10 min<input type="checkbox" class="sw" id="stale" checked></label>
+ </section>
+ <section class="sgrp" aria-label="Map"><h3>Map</h3>
+  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
+  <label class="tog">Route lines<input type="checkbox" class="sw" id="rts" checked></label>
+  <label class="tog">Simulated cars<input type="checkbox" class="sw" id="cars" checked></label>
+  <p class="hint" id="carNote"></p>
+ </section>
+ <section class="sgrp tsec" aria-label="Time and weather"><h3>Time and weather</h3>
+  <div class="row"><span>Time of day</span><output id="todOut">now</output></div>
   <div style="display:flex;gap:10px;align-items:center"><input type="range" id="tod" min="0" max="23.75" step="0.25" aria-label="Time of day shown on the map"><button class="now" id="todNow">Now</button></div>
   <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>
-  <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="storm" aria-pressed="false">Storm</button><button data-w="snow" aria-pressed="false">Snow</button></div></div>
- <p class="note" id="carNote"></p>
- <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Air: <a href="https://sensor.community/">Sensor.Community</a> citizen sensors (PM2.5, PM10), refreshed every 5 min; colour only near a sensor. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
+  <div class="seg2" id="wxSeg"><button data-w="live" aria-pressed="true">Live</button><button data-w="clear" aria-pressed="false">Clear</button><button data-w="rain" aria-pressed="false">Rain</button><button data-w="storm" aria-pressed="false">Storm</button><button data-w="snow" aria-pressed="false">Snow</button></div>
+ </section>
+ <p class="note">Vehicles: <a href="https://gtfs.tpbi.ro/regional/">TPBI GTFS-Realtime</a>, refreshed every 10–15 s. Metro trains (translucent, ringed): placed from the Metrorex timetable, since no live metro data is published. City: OpenStreetMap via OpenFreeMap; building heights are OSM's own. Air: <a href="https://sensor.community/">Sensor.Community</a> citizen sensors and <a href="https://www.uradmonitor.com">uRADMonitor</a> units, refreshed every 5 to 20 min; colour only near a measuring point. Vehicle models are drawn to scale, not photographed. <a href="flat">Flat map</a></p>
 </div>
 <canvas id="wx" aria-hidden="true"></canvas>
 <div class="credits" id="credits"></div>
@@ -580,9 +588,9 @@ $('stale').onchange=()=>{render();vehGeo()};
 $('cars').onchange=()=>{carLast=0;roadsDue=true};
 carNote();setInterval(carNote,30000);
 $('smooth').onchange=()=>{lag=Math.min(lag,15,DELAY);lastFrame=0;if(!$('smooth').checked){anim=1;updMetro();vehGeo()}status()};
-function setMode(m){$('smooth').checked=m==='smooth';document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.m===m)));try{localStorage.setItem('playback',m)}catch(e){}$('smooth').onchange()}
-document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.getAttribute('aria-checked')!=='true')setMode(b.dataset.m)});
-document.querySelector('.seg').addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const m=smooth()?'live':'smooth';setMode(m);document.querySelector(`.seg [data-m=${m}]`).focus()}});
+function setMode(m){$('smooth').checked=m==='smooth';document.querySelectorAll('.pseg button').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.m===m)));const ph=$('pHint');if(ph)ph.textContent=m==='smooth'?'Vehicles glide continuously, about 1 minute behind live.':'Latest reported positions, updating in steps every 10–15 s.';try{localStorage.setItem('playback',m)}catch(e){}$('smooth').onchange()}
+document.querySelector('.pseg').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.getAttribute('aria-checked')!=='true')setMode(b.dataset.m)});
+document.querySelector('.pseg').addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const m=smooth()?'live':'smooth';setMode(m);document.querySelector(`.pseg [data-m=${m}]`).focus()}});
 try{if(localStorage.getItem('playback')==='live')setMode('live')}catch(e){}$('models').onchange=vehGeo;
 $('bld').onchange=e=>ready&&map.setLayoutProperty('b3d','visibility',e.target.checked?'visible':'none');
 $('rts').onchange=e=>ready&&['r-net','r-metro'].forEach(l=>map.setLayoutProperty(l,'visibility',e.target.checked?'visible':'none'));

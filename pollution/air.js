@@ -193,13 +193,13 @@ function setCredit(){const c=UR.length?'Air: '+CREDIT_SC+' · '+CREDIT_UR:'Air: 
 
 // ---------------- panel ----------------
 const css=document.createElement('style');css.textContent=`
-.aq{left:calc(16px + var(--safe-l));top:calc(120px + var(--safe-t));border-radius:22px;width:min(320px,calc(100vw - 96px - var(--safe-l) - var(--safe-r)));padding:0;overflow:hidden}
+.aq{z-index:2;left:calc(16px + var(--safe-l));top:calc(68px + var(--safe-t));border-radius:22px;width:min(320px,calc(100vw - 96px - var(--safe-l) - var(--safe-r)));padding:0;overflow:hidden}
 .aq[hidden]{display:none}
 .aq .pill{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:8px 12px;text-align:left;font-size:14px}
 .aq .sq{width:14px;height:14px;border-radius:5px;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
 .aq .pill b{font-weight:650}.aq .pill .v{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .aq .chev{flex:none;transition:transform .2s;opacity:.6}.aq.open .chev{transform:rotate(180deg)}
-.aq .body{display:none;padding:0 14px 14px;max-height:calc(100dvh - 210px - var(--safe-t) - var(--safe-b));overflow-y:auto;overscroll-behavior:contain}
+.aq .body{display:none;padding:0 14px 14px;max-height:calc(100dvh - 160px - var(--safe-t) - var(--safe-b));overflow-y:auto;overscroll-behavior:contain}
 .aq.open .body{display:block}
 .aq .big{display:flex;align-items:center;gap:12px;margin:10px 0}
 .aq .lvl{display:inline-grid;place-items:center;min-width:58px;height:40px;padding:0 10px;border-radius:12px;font:700 22px "Barlow Semi Condensed",system-ui;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
@@ -212,8 +212,8 @@ const css=document.createElement('style');css.textContent=`
 .aq .key{display:inline-block;width:12px;height:9px;vertical-align:-1px;margin-right:3px;border:1.5px solid var(--mute)}
 #aqCard .lvl{min-width:52px}
 #aqCard .warn{font-size:12.5px;margin:10px 0 0;padding:8px 10px;border-radius:12px;background:var(--press)}
-@media(max-width:700px){.aq{top:calc(106px + var(--safe-t))}.aq .pill{font-size:13px;min-height:40px}}
-@media(max-height:500px) and (orientation:landscape){.aq{top:calc(96px + var(--safe-t))}.aq .body{max-height:calc(100dvh - 150px - var(--safe-t) - var(--safe-b))}}`;
+@media(max-width:700px){.aq{top:calc(60px + var(--safe-t))}.aq .pill{font-size:13px;min-height:40px}}
+@media(max-height:500px) and (orientation:landscape){.aq{top:calc(54px + var(--safe-t))}.aq .body{max-height:calc(100dvh - 110px - var(--safe-t) - var(--safe-b))}}`;
 document.head.appendChild(css);
 const box=document.createElement('div');box.className='glass aq';box.id='aq';box.setAttribute('role','region');box.setAttribute('aria-label','Air quality');
 box.innerHTML=`<button class="pill" id="aqPill" aria-expanded="false" aria-controls="aqBody"><span class="sq" id="aqSq"></span><b>Air</b><span class="v" id="aqV">loading…</span>
@@ -227,7 +227,8 @@ function renderSeg(){const v=views(),k=v.join(',')+'|'+view;if(k===segKey)return
 renderSeg();
 const card=document.createElement('div');card.className='glass card';card.id='aqCard';card.setAttribute('role','dialog');card.setAttribute('aria-live','polite');document.body.appendChild(card);
 // Settings switch, next to the others
-const set=$('setSheet');if(set){const after=$('stale')&&$('stale').closest('label');const l=document.createElement('label');l.className='tog';l.innerHTML='Air quality<input type="checkbox" class="sw" id="airOn">';
+const set=$('setSheet');if(set){const after=($('rts')||$('stale'))&&($('rts')||$('stale')).closest('label');   // in the Map group, after Route lines
+ const l=document.createElement('label');l.className='tog';l.innerHTML='Air quality<input type="checkbox" class="sw" id="airOn">';
  after?after.after(l):set.appendChild(l);$('airOn').checked=on;$('airOn').onchange=e=>setOn(e.target.checked)}
 function setOn(v){on=v;try{localStorage.setItem('air',v?'on':'off')}catch(e){}box.hidden=!v;if(!v)closeCard();
  layerVis();refresh()}
