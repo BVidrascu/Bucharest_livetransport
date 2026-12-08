@@ -55,6 +55,8 @@ const KMX=111.32*Math.cos(44.44*Math.PI/180),KMY=110.57;
 
 // ---------------- state ----------------
 let on=true;try{on=localStorage.getItem('air')!=='off'}catch(e){}
+// Measuring points (badges and dots) are hidden by default, to keep the map uncluttered; the ground colour always shows.
+let showPts=false;try{showPts=localStorage.getItem('airPts')==='on'}catch(e){}
 let view='index';try{const v=localStorage.getItem('airView');if(v==='index'||P[v])view=v}catch(e){}
 let SC=[],UR=[],S=[];                 // Sensor.Community sites, uRADMonitor units, both merged and cleaned
 let scAt=0,urAt=0,scErr=false,urErr=false,urOff=!AIR_URL;
@@ -174,10 +176,10 @@ window.airLayers=function(){
  if(!map.getSource('air-pts'))map.addSource('air-pts',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
  // Every point is a small dot; numbered badges sit on top wherever they fit without covering each other (the worst readings
  // first), so crowded areas stay readable and zooming in reveals more numbers.
- map.addLayer({id:'air-dot',type:'circle',source:'air-pts',layout:{visibility:on?'visible':'none'},
+ map.addLayer({id:'air-dot',type:'circle',source:'air-pts',layout:{visibility:on&&showPts?'visible':'none'},
   paint:{'circle-color':['get','c'],'circle-radius':['interpolate',['linear'],['zoom'],10,3,14,5,17,7],'circle-stroke-width':1.2,
    'circle-stroke-color':dark?'#0c1115':'#ffffff','circle-opacity':['get','o'],'circle-stroke-opacity':['get','o'],'circle-pitch-alignment':'viewport'}});
- map.addLayer({id:'air-val',type:'symbol',source:'air-pts',layout:{visibility:on?'visible':'none','symbol-sort-key':['get','z'],
+ map.addLayer({id:'air-val',type:'symbol',source:'air-pts',layout:{visibility:on&&showPts?'visible':'none','symbol-sort-key':['get','z'],
    'icon-image':['get','img'],'icon-text-fit':'both','icon-allow-overlap':false,'icon-ignore-placement':false,'text-allow-overlap':false,'text-ignore-placement':false,'icon-padding':1,
    'text-field':['get','t'],'text-font':['Noto Sans Bold'],'text-size':['interpolate',['linear'],['zoom'],10,11,15,13],'text-anchor':'center',
    'icon-pitch-alignment':'viewport','text-pitch-alignment':'viewport'},
@@ -206,6 +208,7 @@ const css=document.createElement('style');css.textContent=`
 .aq .scale span{height:8px;border-radius:2px}.aq .scale span.me{outline:2px solid var(--ink);outline-offset:1px}
 .aq .sl{display:grid;grid-template-columns:repeat(6,1fr);gap:2px;font-size:10.5px;color:var(--mute);text-align:center;font-variant-numeric:tabular-nums}
 .aq .note{margin-top:10px}
+.aq .aqpts{font-size:14px;padding:6px 2px 0}
 .aq .key{display:inline-block;width:12px;height:9px;vertical-align:-1px;margin-right:3px;border:1.5px solid var(--mute)}
 #aqCard .lvl{min-width:52px}
 #aqCard .warn{font-size:12.5px;margin:10px 0 0;padding:8px 10px;border-radius:12px;background:var(--press)}
@@ -216,7 +219,7 @@ const box=document.createElement('div');box.className='glass aq';box.id='aq';box
 box.innerHTML=`<button class="pill" id="aqPill" aria-expanded="false" aria-controls="aqBody"><span class="sq" id="aqSq"></span><b>Air</b><span class="v" id="aqV">loading…</span>
  <svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
  <div class="body" id="aqBody"><div class="seg2" id="aqSeg" role="group" aria-label="Measure shown"></div>
- <div id="aqMain"></div><p class="note" id="aqNote"></p></div>`;
+ <div id="aqMain"></div><label class="tog aqpts">Show measuring points<input type="checkbox" class="sw" id="airPts"></label><p class="note" id="aqNote"></p></div>`;
 document.body.appendChild(box);
 let segKey='';
 function renderSeg(){const v=views(),k=v.join(',')+'|'+view;if(k===segKey)return;segKey=k;
@@ -227,7 +230,9 @@ const card=document.createElement('div');card.className='glass card';card.id='aq
 const set=$('setSheet');if(set){const after=$('stale')&&$('stale').closest('label');const l=document.createElement('label');l.className='tog';l.innerHTML='Air quality<input type="checkbox" class="sw" id="airOn">';
  after?after.after(l):set.appendChild(l);$('airOn').checked=on;$('airOn').onchange=e=>setOn(e.target.checked)}
 function setOn(v){on=v;try{localStorage.setItem('air',v?'on':'off')}catch(e){}box.hidden=!v;if(!v)closeCard();
- ['air-field','air-dot','air-val'].forEach(l=>{if(map.getLayer(l))map.setLayoutProperty(l,'visibility',v?'visible':'none')});refresh()}
+ layerVis();refresh()}
+function layerVis(){if(map.getLayer('air-field'))map.setLayoutProperty('air-field','visibility',on?'visible':'none');
+ ['air-dot','air-val'].forEach(l=>{if(map.getLayer(l))map.setLayoutProperty(l,'visibility',on&&showPts?'visible':'none')})}
 box.hidden=!on;
 function setOpen(v,remember=true){open=v;box.classList.toggle('open',open);$('aqPill').setAttribute('aria-expanded',String(open));if(remember)try{localStorage.setItem('airOpen',open?'1':'0')}catch(e){}renderPanel()}
 $('aqPill').onclick=()=>{setOpen(!open);if(open)requestAnimationFrame(()=>{if(clash()){H.closeSheets&&H.closeSheets();H.select&&H.select(null);closeCard()}})};
@@ -238,6 +243,8 @@ const clash=()=>{const r=box.getBoundingClientRect();return others().some(el=>hi
 {const mo=new MutationObserver(()=>{if(open)setTimeout(()=>{if(open&&clash())setOpen(false,false)},260)});
  queueMicrotask(()=>['setSheet','linesSheet','card','aqCard'].forEach(id=>$(id)&&mo.observe($(id),{attributes:true,attributeFilter:['class','style']})))}
 try{if(localStorage.getItem('airOpen')==='1'){open=true;box.classList.add('open');$('aqPill').setAttribute('aria-expanded','true')}}catch(e){}
+$('airPts').checked=showPts;
+$('airPts').onchange=e=>{showPts=e.target.checked;try{localStorage.setItem('airPts',showPts?'on':'off')}catch(x){}if(!showPts)closeCard();layerVis()};
 $('aqSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;try{localStorage.setItem('airView',view)}catch(e){}
  $('aqSeg').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));segKey='';renderSeg();refresh()});
 
@@ -275,7 +282,7 @@ function openCard(id){const s=S.find(x=>x.id===id);if(!s){closeCard();return}car
    :`Volunteer-run sensor, not an official station; 5-minute average. <a href="https://maps.sensor.community/#15/${s.la.toFixed(4)}/${s.lo.toFixed(4)}" target="_blank" rel="noopener">Open on Sensor.Community</a>`}</p>`;
  card.style.display='block';card.querySelector('.x').onclick=closeCard}
 // Called first by the map's click handler: a badge under the finger opens its card; anything else closes it.
-window.airClick=function(e){if(!on||!map.getLayer('air-val'))return false;const p=e.point;
+window.airClick=function(e){if(!on||!showPts||!map.getLayer('air-val')){closeCard();return false}const p=e.point;
  const f=map.queryRenderedFeatures([[p.x-12,p.y-12],[p.x+12,p.y+12]],{layers:['air-val','air-dot']});if(f.length){openCard(f[0].properties.id);return true}closeCard();return false};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCard()});
 // the vehicle card and the sensor card share a corner: opening a vehicle closes the sensor card
