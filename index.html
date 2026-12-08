@@ -101,7 +101,7 @@ svg{display:block}
 .hint{font-size:12.5px;line-height:1.35;color:var(--mute);margin:6px 2px 2px}.hint:empty{display:none}
 .pseg{margin:2px 0 0}.pseg button{height:34px;font-size:14px}
 .seg2 button[aria-checked=true]{background:var(--fill);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.tsec .row:first-of-type{margin-top:2px}
+
 .tsec .row{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-top:10px}.tsec .row output,.tsec .row .v{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
 .tsec input[type=range]{flex:1;margin:8px 0 2px;accent-color:#1D71B8}
 .todhud{margin-left:2px;height:24px;padding:0 9px;border-radius:999px;background:#1D71B8;color:#fff;font-size:12px;font-weight:650}
@@ -168,19 +168,17 @@ svg{display:block}
 <div class="glass sheet" id="linesSheet"><h2 id="linesLbl">Busiest lines right now</h2><div class="grid" id="lines"></div></div>
 <div class="glass sheet" id="setSheet">
  <div class="shd"><h2>Settings</h2><button class="x" id="setX" aria-label="Close settings"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
- <section class="sgrp" aria-label="Vehicles"><h3>Vehicles</h3>
+ <section class="sgrp" aria-label="Public transport"><h3>Public transport</h3>
   <div class="seg2 pseg" role="radiogroup" aria-label="Playback mode"><button role="radio" data-m="smooth" aria-checked="true">Smooth</button><button role="radio" data-m="live" aria-checked="false">Live</button></div>
   <p class="hint" id="pHint">Vehicles glide continuously, about 1 minute behind live.</p>
-  <label class="tog">3D vehicles<input type="checkbox" class="sw" id="models" checked></label>
+  <label class="tog">3D public transport vehicles<input type="checkbox" class="sw" id="models" checked></label>
   <label class="tog">Hide positions older than 10 min<input type="checkbox" class="sw" id="stale" checked></label>
- </section>
- <section class="sgrp" aria-label="Map"><h3>Map</h3>
-  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
   <label class="tog">Route lines<input type="checkbox" class="sw" id="rts" checked></label>
+ </section>
+ <section class="sgrp tsec" aria-label="Map"><h3>Map</h3>
+  <label class="tog">3D buildings<input type="checkbox" class="sw" id="bld" checked></label>
   <label class="tog">Simulated cars<input type="checkbox" class="sw" id="cars" checked></label>
   <p class="hint" id="carNote"></p>
- </section>
- <section class="sgrp tsec" aria-label="Time and weather"><h3>Time and weather</h3>
   <div class="row"><span>Time of day</span><output id="todOut">now</output></div>
   <div style="display:flex;gap:10px;align-items:center"><input type="range" id="tod" min="0" max="23.75" step="0.25" aria-label="Time of day shown on the map"><button class="now" id="todNow">Now</button></div>
   <div class="row"><span>Weather</span><span class="v" id="wxNow">…</span></div>

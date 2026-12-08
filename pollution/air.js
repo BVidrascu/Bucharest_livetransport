@@ -227,7 +227,7 @@ function renderSeg(){const v=views(),k=v.join(',')+'|'+view;if(k===segKey)return
 renderSeg();
 const card=document.createElement('div');card.className='glass card';card.id='aqCard';card.setAttribute('role','dialog');card.setAttribute('aria-live','polite');document.body.appendChild(card);
 // Settings switch, next to the others
-const set=$('setSheet');if(set){const after=($('rts')||$('stale'))&&($('rts')||$('stale')).closest('label');   // in the Map group, after Route lines
+const set=$('setSheet');if(set){const after=($('bld')||$('rts'))&&($('bld')||$('rts')).closest('label');   // in the Map group, after 3D buildings
  const l=document.createElement('label');l.className='tog';l.innerHTML='Air quality<input type="checkbox" class="sw" id="airOn">';
  after?after.after(l):set.appendChild(l);$('airOn').checked=on;$('airOn').onchange=e=>setOn(e.target.checked)}
 function setOn(v){on=v;try{localStorage.setItem('air',v?'on':'off')}catch(e){}box.hidden=!v;if(!v)closeCard();
